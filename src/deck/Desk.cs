@@ -84,10 +84,10 @@ namespace Vizor.Deck
             foreach (string[] k in new[] { new[] { "mic", "Microphone" }, new[] { "loopback", "Speaker" }, new[] { "monitor", "Screen" } })
             {
                 ToolStripMenuItem top = new ToolStripMenuItem(k[1]); string cmd = k[0];
-                foreach (Choice c in iris.Devices[cmd]) { Choice pick = c; ToolStripMenuItem i = new ToolStripMenuItem(c.Name.Replace("&", "&&")) { Checked = c.On }; i.Click += delegate { iris.Send(cmd, pick.Id); }; top.DropDownItems.Add(i); }
+                foreach (Choice c in iris.Devices[cmd]) { Choice pick = c; ToolStripMenuItem i = new ToolStripMenuItem(c.Name.Replace("&", "&&")) { Checked = c.On }; i.Click += delegate { iris.Pick(cmd, pick.Id); }; top.DropDownItems.Add(i); }
                 m.Items.Add(top);
             }
-            m.Items.Add("Look for devices again", null, delegate { iris.Send("refresh", null); });
+            m.Items.Add("Look for devices again", null, delegate { iris.Look(); });
             SetForegroundWindow(hud.Handle); m.Show(Cursor.Position); // in front, so a click elsewhere closes the menu
         }
 

@@ -156,7 +156,8 @@ namespace Vizor.Deck
         {
             int y = HeadH + 8;
             if (Ir.State == "off") Hits.Add(new Hit { R = new Rectangle(W - 14 - 96, y, 96, 26), Label = "START IRIS", Style = 1, Do = Ir.Start });
-            else if (Ir.State == "recording" || Ir.State == "paused")
+            if (Ir.State == "off") Hits.Add(new Hit { R = new Rectangle(8, y, W - 14 - 96 - 16, 26), Label = "devices", Do = delegate { PickDevice(); } });
+            if (Ir.State == "recording" || Ir.State == "paused")
             {
                 Hits.Add(new Hit { R = new Rectangle(W - 14 - 54, y, 54, 26), Label = "STOP", Do = delegate { Ir.Send("stop", null); } });
                 bool p = Ir.State == "paused"; Hits.Add(new Hit { R = new Rectangle(W - 14 - 54 - 72, y, 66, 26), Label = p ? "RESUME" : "PAUSE", Style = p ? 1 : 0, Do = delegate { Ir.Send(p ? "resume" : "pause", null); } });

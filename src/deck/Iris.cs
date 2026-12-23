@@ -89,6 +89,16 @@ namespace Vizor.Deck
             catch (Exception e) { Log.Write("iris command: " + e.Message); }
         }
 
+        // While Iris runs it switches devices itself; while it is off a short helper stores the choice.
+        public void Pick(string kind, object id)
+        {
+            if (Live) { Send(kind, id); return; }
+// Windows only treats backslashes as special right before a quote.
+            Helper("devices.py --set " + kind + " \"" + System.Text.RegularExpressions.Regex.Replace(J.Text(id), "(\\\\*)\"", "$1$1\\\"") + "\"");
+        }
+        public void Look() { if (Live) Send("refresh", null); else Helper("devices.py"); }
+        void Helper(string args) { try { using (Process p = Launch(args)) { } } catch (Exception e) { Log.Write("devices: " + e.Message); } }
+
         public void Retry() { Digest("--retry-failed"); }
 
         // Writes the bullets and the MoM, then exits. Running it with nothing new costs nothing.
@@ -118,6 +128,7 @@ namespace Vizor.Deck
                     Settle();
                     bool recent = (DateTime.Now - activeAt).TotalMinutes < 20, owed = Errors.Count > 0 || Pending.Count > 0; // owed work is retried even with Iris off
                     if (Known && (first || recent || owed) && (DateTime.Now - digestAt).TotalMinutes >= (recent ? 3 : 10)) Digest("");
+                    if (first && Known && !Live) Look();
                     first = false;
                 }
                 catch (Exception e) { Log.Write("iris: " + e.GetType().Name + " " + e.Message); }
@@ -125,7 +136,7 @@ namespace Vizor.Deck
             }
         }
 
-        object status, digest, spend, cron, procs;
+        object status, devices, digest, spend, cron, procs;
         void Read()
         {
             if (Known)
@@ -133,6 +144,7 @@ namespace Vizor.Deck
                 string data = Path.Combine(Root, "data");
                 status = Json(Path.Combine(data, "status.json"));
                 digest = Json(Path.Combine(data, "digest", DateTime.Now.ToString("yyyy-MM-dd") + ".json"));
+                devices = Json(Path.Combine(data, "devices.json"));
                 spend = Json(Path.Combine(data, "spend.json"));
             }
             cron = Json(Path.Combine(Gateway.Home(), "cron", "jobs.json"));
@@ -141,10 +153,20 @@ namespace Vizor.Deck
 
         void Settle()
         {
-            Apply(status, digest, spend, Alive((int)J.Num(status, "pid")));
+            Apply(status, digest, spend, Alive((int)J.Num(status, "pid"))); if (!Live) List(devices);
             Build(cron, procs);
             string now = State + Waiting + Problem + string.Join("|", Jobs.Select(j => j.Name + j.Line + j.Right + j.State)) + string.Join("|", Today.Select(b => b.Text)) + string.Join("|", Moms.Select(m => m.Id + m.Title + m.Points.Count)) + string.Join("|", Pending) + Spend;
             if (now != sign) { sign = now; Changed(); }
+        }
+
+        void List(object st)
+        {
+            foreach (string k in new[] { "mic", "loopback", "monitor" })
+            {
+                object now = J.Get(st, k);
+                Devices[k] = J.List(J.Get(st, k + "s")).Select(d => new Choice { Id = J.Get(d, "id"), Name = J.Str(d, "name"), On = now != null && Equals(J.Get(d, "id"), now) }).ToList();
+                Devices[k].Insert(0, new Choice { Id = null, Name = "Windows default", On = now == null });
+            }
         }
 
         static List<string> Texts(object o, string key) { return J.List(J.Get(o, key)).Select(x => Convert.ToString(x)).ToList(); }
@@ -161,12 +183,7 @@ namespace Vizor.Deck
                 State = "off";
             }
             Waiting = (int)J.Num(fresh ? st : dg, "waiting");
-            foreach (string k in new[] { "mic", "loopback", "monitor" })
-            {
-                object now = J.Get(st, k);
-                Devices[k] = J.List(J.Get(st, k + "s")).Select(d => new Choice { Id = J.Get(d, "id"), Name = J.Str(d, "name"), On = now != null && Equals(J.Get(d, "id"), now) }).ToList();
-                Devices[k].Insert(0, new Choice { Id = null, Name = "Windows default", On = now == null });
-            }
+            List(st);
 
             Failed = J.List(J.Get(dg, "failed")).Count; Last = J.Str(dg, "last"); Cost = J.Dbl(dg, "cost");
             MomFile = J.Str(dg, "file"); PrivateFile = J.Str(dg, "private_file"); Pending = Texts(dg, "pending"); Errors = Texts(dg, "errors").Distinct().ToList();
