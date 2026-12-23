@@ -126,6 +126,7 @@ The palette is flat. The stroke has one soft, offset shadow so it separates from
 - **The Mark:** an ink drop on a ragged white stroke. Shared geometry: `Theme.DropPath`, `Theme.DrawMark`, `scripts/generate_icon.py`.
 - **Brush stroke:** one pass per text line, built from bristle lanes. Solid under the text, ragged only at the two ends. Neighbouring strokes overlap so no gap shows between lines.
 - **Footer:** text actions in soft ink; hover darkens the word and draws a line under it.
+- **Pointer:** a hand-drawn loop, a short arrow, and a title on a scrap of brush paper. Ink with a paper rim on light windows, reversed on dark ones. It never covers its target, lets clicks through, and leaves when that spot on the screen changes.
 - **Screen thumbnail:** sits beside the input whenever a screenshot will be sent.
 - **Buttons, fields, switches, tray menu:** custom painted on the dark steps. One primary button per view.
 
@@ -136,6 +137,7 @@ The palette is flat. The stroke has one soft, offset shadow so it separates from
 - **Stroke:** 420 ms per line, 46 ms apart. Text never outruns its stroke.
 - **Writing:** revealed left to right, faster as the backlog grows.
 - **Nib:** the drop at the writing point swells gently while working; the only ambient motion.
+- **Pointing:** loop, title, then arrow in 950 ms.
 - **Leaving:** 3.2 s fade after the reading time. Hovering brings the answer straight back.
 
 Everything becomes instant when Windows animation effects are off or Animation is set to Off.
@@ -145,6 +147,7 @@ Everything becomes instant when Windows animation effects are off or Animation i
 - **Do** keep colours in `Theme` and check new states with `Inky.exe --demo <state> --shot <png>`.
 - **Do** check the stroke over both dark and white windows.
 - **Do** render markdown as it streams, without ever showing raw markers.
+- **Don't** draw a pointer on a guess: no circle beats a wrong one.
 - **Don't** delay an answer for an animation.
 - **Don't** take focus from the user's window when answering.
 - **Don't** use stock WinForms controls, Unicode glyphs as icons, or all-caps labels.

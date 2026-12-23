@@ -20,7 +20,7 @@ namespace Inky
         {
             string st = DemoState;
             if (DemoLang != null) { cfg.language = DemoLang; ApplyLook(); }
-            if (st.StartsWith("ink") || st.StartsWith("live")) { DemoInk(st); return; }
+            if (st == "point" || st.StartsWith("ink") || st.StartsWith("live")) { DemoInk(st); return; }
             if (st == "screen") using (Bitmap b = Backdrop(1920, 1080)) AttachShot(ScreenShot.From(new Bitmap(b)));
             ShowPalette();
             if (st == "settings") OpenSettings();
@@ -45,8 +45,23 @@ namespace Inky
                 int n = 0;
                 Timer w = new Timer();
                 w.Interval = 700;
-                w.Tick += delegate { Shot(n++); if ((current != null && current.Done) || n > 85) { w.Stop(); After(1500, delegate { Shot(n); Log("demo live " + (current == null ? "?" : current.Error ?? current.Meta)); Quit(); }); } };
+                w.Tick += delegate { Shot(n++); if ((current != null && current.Done) || n > 85) { w.Stop(); After(2500, delegate { Shot(n); if (DemoImage != null && DemoShot != null) using (Bitmap c = new Bitmap(DemoImage)) { StampPointer(c); c.Save(DemoShot, ImageFormat.Png); } Log("demo live " + (current == null ? "?" : current.Error ?? current.Meta)); Quit(); }); } };
                 w.Start();
+                return;
+            }
+            if (st == "point")
+            {
+                Rectangle scr = new Rectangle(0, 0, 1600, 900);
+                Rectangle[] boxes = { new Rectangle(300, 200, 34, 34), new Rectangle(1330, 90, 150, 40), new Rectangle(620, 560, 180, 220), new Rectangle(40, 640, 900, 44) };
+                string[] names = { "Notifications", "New pipeline", "Jantung", "migrate-db" };
+                Bitmap page = Backdrop(scr.Width, scr.Height);
+                for (int i = 0; i < boxes.Length; i++)
+                {
+                    int k = i;
+                    After(100 + i * 1500, delegate { pointer.Point(boxes[k], names[k], scr, Rectangle.Empty, delegate(Point p) { return p.Y < scr.Height / 2 ? Color.White : Color.FromArgb(38, 42, 50); }, null, null); });
+                    foreach (int ms in new int[] { 380, 750, 1350 }) { int m = ms; After(100 + i * 1500 + m, delegate { if (m == 1350) StampPointer(page); else using (Bitmap c = new Bitmap(page)) { StampPointer(c); c.Save(DemoShot.Replace(".png", "_" + k + "_" + m + ".png"), ImageFormat.Png); } }); }
+                }
+                After(boxes.Length * 1500 + 200, delegate { page.Save(DemoShot, ImageFormat.Png); Quit(); });
                 return;
             }
             if (st == "inkfade")
@@ -87,6 +102,12 @@ namespace Inky
             int[] at = { 180, 420, 800, 1150, 1500, 1900, 2600, 6000 };
             for (int i = 0; i < at.Length; i++) { int k = i; After(at[i], delegate { Shot(k); if (k == at.Length - 1) { Log("ink " + ink.FrameStats); Quit(); } }); }
             After(700, delegate { feed.Start(); });
+        }
+
+        void StampPointer(Bitmap page)
+        {
+            using (Bitmap s = pointer.Active ? pointer.Snapshot() : null)
+                if (s != null) using (Graphics g = Graphics.FromImage(page)) g.DrawImage(s, new Rectangle(pointer.Area.Location, s.Size));
         }
 
         static Bitmap Backdrop(int w, int h)

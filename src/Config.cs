@@ -14,6 +14,7 @@ namespace Inky
         public string screenModel { get; set; }
         public string jevModel { get; set; }
         public bool jevFocus { get; set; }
+        public bool pointing { get; set; }         // circle things on screen
         public string baseUrl { get; set; }
         public string apiKey { get; set; }
         public bool startAtLogin { get; set; }
@@ -32,6 +33,7 @@ namespace Inky
             screenModel = "muse-ember-1.1";
             jevModel = "jev-1.14";
             jevFocus = true;
+            pointing = true;
             baseUrl = "https://opencode.ai/zen/go/v1";
             apiKey = "";
             startAtLogin = false;
@@ -119,6 +121,7 @@ namespace Inky
                         if (!string.IsNullOrEmpty(loaded.jevModel)) cfg.jevModel = loaded.jevModel;
                         if (!string.IsNullOrEmpty(loaded.baseUrl)) cfg.baseUrl = loaded.baseUrl;
                         cfg.jevFocus = loaded.jevFocus;
+                        cfg.pointing = loaded.pointing;
                         cfg.startAtLogin = loaded.startAtLogin;
                         cfg.apiKey = loaded.apiKey ?? "";
                         cfg.language = loaded.language == "id" ? "id" : "en";

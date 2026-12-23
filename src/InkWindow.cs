@@ -143,6 +143,30 @@ namespace Inky
             Motion.AddLoop(loop);
         }
 
+        /* What the answer covers now, or could still cover while it is being written. */
+        public Rectangle Reach
+        {
+            get
+            {
+                int h = streaming ? area.Height : Math.Min(area.Height, ContentHeight() + PadBottom + FootH + BrushStroke.Bleed);
+                return new Rectangle(area.X, area.Bottom - h, area.Width, h);
+            }
+        }
+
+        public Rectangle ReachOnOtherSide(Rectangle wa)
+        {
+            Rectangle r = Reach;
+            bool left = area.X < wa.X + wa.Width / 2 - area.Width / 2;
+            r.X = left ? wa.Right - BrushStroke.Width - Theme.P(14) : wa.Left + Theme.P(4);
+            return r;
+        }
+
+        /* Steps to the other corner when the answer would hide what it is about. */
+        public void MoveTo(int x)
+        {
+            Motion.Run(area.X, x, 260, Motion.OutCubic, delegate(double v) { area.X = (int)Math.Round(v); if (active) Render(); }, null);
+        }
+
         /* --------------------------- time --------------------------- */
 
         double Progress(double start, double now)
@@ -256,8 +280,7 @@ namespace Inky
 
         bool Hovered()
         {
-            int h = Math.Min(area.Height, ContentHeight() + PadBottom + FootH + BrushStroke.Bleed);
-            return new Rectangle(area.X, area.Bottom - h, area.Width, h).Contains(Cursor.Position);
+            return Reach.Contains(Cursor.Position);
         }
 
         /* The clock runs only while nobody is looking after it. Hovering brings a fading

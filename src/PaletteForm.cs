@@ -66,7 +66,7 @@ namespace Inky
         Label lblLeave, lblSide, lblSize, lblMotion, lblLang;
         ModelPicker pickLang;
         Dictionary<TextBox, FieldBox> fieldHosts = new Dictionary<TextBox, FieldBox>();
-        ToggleControl togJev, togLogin;
+        ToggleControl togPoint, togJev, togLogin;
         SoftButton btnCloseSettings, btnSave, btnRefreshModels, btnClearKey;
         Label statusLbl;
 
@@ -280,6 +280,7 @@ namespace Inky
             lblLang = MakeFieldLabel(Lang.T("Language")); pickLang = new ModelPicker();
             panelSettings.Controls.AddRange(new Control[] { lblLang, pickLang, lblLeave, pickLeave, lblSide, pickSide, lblSize, pickSize, lblMotion, pickMotion });
 
+            togPoint = new ToggleControl(); togPoint.Caption = Lang.T("Circle it on screen when I ask where"); panelSettings.Controls.Add(togPoint);
             togJev = new ToggleControl(); togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)"); panelSettings.Controls.Add(togJev);
             togLogin = new ToggleControl(); togLogin.Caption = Lang.T("Start at login"); panelSettings.Controls.Add(togLogin);
 
@@ -490,8 +491,10 @@ namespace Inky
 
             int tx = padX;
             y += Theme.P(2);
-            togJev.SetBounds(tx, y, togJev.MeasureWidth(), Theme.P(22)); tx += togJev.Width + Theme.P(14);
-            togLogin.SetBounds(tx, y, togLogin.MeasureWidth(), Theme.P(22));
+            togPoint.SetBounds(tx, y, togPoint.MeasureWidth(), Theme.P(22)); tx += togPoint.Width + Theme.P(14);
+            togJev.SetBounds(tx, y, togJev.MeasureWidth(), Theme.P(22));
+            y += Theme.P(22) + Theme.P(8);
+            togLogin.SetBounds(padX, y, togLogin.MeasureWidth(), Theme.P(22));
             y += Theme.P(22) + Theme.P(14);
 
             // Buttons
@@ -566,6 +569,7 @@ namespace Inky
             UnregisterHotKey(Handle, HOTKEY_ID);
             UnregisterHotKey(Handle, HOTKEY_SCREEN_ID);
             ink.Dispose();
+            pointer.Dispose();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosing(e);
         }
@@ -867,7 +871,11 @@ namespace Inky
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
                 {
-                    if (key == null || key.GetValue("JevPalette") == null) return;
+                    if (key == null) return;
+                    // Moving the folder leaves the entry pointing at an exe that is gone.
+                    string entry = key.GetValue("Inky") as string;
+                    bool moved = entry != null && !File.Exists(entry.Replace("\"", "").Replace(" --hidden", ""));
+                    if (!moved && key.GetValue("JevPalette") == null) return;
                     key.DeleteValue("JevPalette", false);
                 }
                 SetAutoStart(cfg.startAtLogin);
@@ -1015,6 +1023,7 @@ namespace Inky
             pickSide.SetChoices(cfg.answerSide, "right", Lang.T("Bottom right"), "left", Lang.T("Bottom left"));
             pickSize.SetChoices(cfg.textSize, "small", Lang.T("Small"), "normal", "Normal", "large", Lang.T("Large"));
             pickMotion.SetChoices(cfg.motion, "normal", "Normal", "fast", Lang.T("Fast"), "off", Lang.T("Off"));
+            togPoint.Checked = cfg.pointing;
             togJev.Checked = cfg.jevFocus;
             togLogin.Checked = cfg.startAtLogin;
             txtApiKey.Text = "";
@@ -1054,9 +1063,10 @@ namespace Inky
             btnRefreshModels.Text = Lang.T("Reload models");
             btnClearKey.Text = Lang.T("Remove saved key");
             homeEmpty.Text = Lang.T("Nothing here yet. Answers are written in the corner of your screen.");
+            togPoint.Caption = Lang.T("Circle it on screen when I ask where");
             togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)");
             togLogin.Caption = Lang.T("Start at login");
-            togJev.Invalidate(); togLogin.Invalidate();
+            togPoint.Invalidate(); togJev.Invalidate(); togLogin.Invalidate();
             input.AccessibleName = Lang.T("Question");
             thumb.AccessibleName = Lang.T("Attached screenshot");
             SetCue();
@@ -1107,6 +1117,7 @@ namespace Inky
             cfg.textSize = pickSize.SelectedId;
             cfg.motion = pickMotion.SelectedId;
             ApplyLook();
+            cfg.pointing = togPoint.Checked;
             cfg.jevFocus = togJev.Checked;
             bool loginChanged = cfg.startAtLogin != togLogin.Checked;
             cfg.startAtLogin = togLogin.Checked;

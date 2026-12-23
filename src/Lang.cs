@@ -35,6 +35,7 @@ namespace Inky
             { "Language", "Bahasa" },
             { "The model stopped partway through. Try again, or pick another model in Settings.", "Model berhenti di tengah jawaban. Coba lagi, atau ganti model di Pengaturan." },
             { "Zoom in on the part you ask about (Jev)", "Perbesar bagian layar yang ditanyakan (Jev)" },
+            { "Circle it on screen when I ask where", "Lingkari di layar kalau ditanya letaknya" },
             { "Start at login", "Mulai otomatis saat login" },
             { "API address (OpenAI-compatible)", "Alamat API (kompatibel OpenAI)" },
             { "Save", "Simpan" },

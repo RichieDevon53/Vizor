@@ -21,6 +21,7 @@ src\LayeredForm.cs
 src\BrushStroke.cs
 src\InkLayout.cs
 src\InkWindow.cs
+src\PointWindow.cs
 src\PaletteForm.cs
 src\Ask.cs
 src\Demo.cs

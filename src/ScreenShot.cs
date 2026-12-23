@@ -22,6 +22,7 @@ namespace Inky
 
         public Bitmap Full, Thumb;
         public string Base64;
+        public Rectangle Screen;             // where it was taken, in desktop pixels
         public List<Turn> Turns = new List<Turn>();
         public Size Size { get { return Full.Size; } }
         public bool Downscaled { get { return Full.Width > SendWidth; } }
@@ -31,13 +32,16 @@ namespace Inky
             Rectangle b = screen.Bounds;
             Bitmap full = new Bitmap(b.Width, b.Height, PixelFormat.Format24bppRgb);
             using (Graphics g = Graphics.FromImage(full)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
-            return From(full);
+            ScreenShot s = From(full);
+            s.Screen = b;
+            return s;
         }
 
         public static ScreenShot From(Bitmap full)
         {
             ScreenShot s = new ScreenShot();
             s.Full = full;
+            s.Screen = new Rectangle(Point.Empty, full.Size);
             s.Base64 = Encode(full, new Rectangle(Point.Empty, full.Size), SendWidth);
             int h = Theme.P(40);
             s.Thumb = Scale(full, new Rectangle(Point.Empty, full.Size), Math.Max(1, full.Width * h / full.Height), h);
@@ -56,6 +60,66 @@ namespace Inky
         }
 
         public string Crop(Rectangle r) { return Encode(Full, r, CropMax); }
+
+        /* Colour at a desktop position, as captured. */
+        public Color At(Point desktop)
+        {
+            return Full.GetPixel(Math.Max(0, Math.Min(Full.Width - 1, desktop.X - Screen.X)), Math.Max(0, Math.Min(Full.Height - 1, desktop.Y - Screen.Y)));
+        }
+
+        /* Does this part of the screen still look the way it did in the capture? Notices scrolling,
+           switching windows and closing tabs alike, without caring which one happened. */
+        public bool StillShows(Rectangle part)
+        {
+            part = Rectangle.Intersect(part, new Rectangle(Point.Empty, Size));
+            int w = Math.Min(part.Width, 400), h = Math.Min(part.Height, 300);
+            part = new Rectangle(part.X + (part.Width - w) / 2, part.Y + (part.Height - h) / 2, w, h);
+            if (w < 1 || h < 1) return false;
+            try
+            {
+                using (Bitmap now = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                {
+                    using (Graphics g = Graphics.FromImage(now)) g.CopyFromScreen(Screen.X + part.X, Screen.Y + part.Y, 0, 0, part.Size);
+                    return Similar(Full, part, now);
+                }
+            }
+            catch { return true; } // e.g. the lock screen: no evidence either way
+        }
+
+        /* Flat background says nothing, so only pixels that stand out in either picture count.
+           A hover tint stays under the tolerance; moved text does not. */
+        public static bool Similar(Bitmap before, Rectangle part, Bitmap now)
+        {
+            byte[] a = Pixels(before, part), b = Pixels(now, new Rectangle(Point.Empty, now.Size));
+            int[] seen = new int[32];
+            for (int i = 0; i < a.Length; i++) seen[a[i] >> 3]++;
+            int ground = 0, marks = 0, moved = 0;
+            for (int i = 1; i < 32; i++) if (seen[i] > seen[ground]) ground = i;
+            ground = ground * 8 + 4;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (Math.Abs(a[i] - ground) <= 40 && Math.Abs(b[i] - ground) <= 40) continue;
+                marks++;
+                if (Math.Abs(a[i] - b[i]) > 40) moved++;
+            }
+            return marks < 12 || moved < marks * 0.45;
+        }
+
+        static byte[] Pixels(Bitmap src, Rectangle part)
+        {
+            BitmapData d = src.LockBits(part, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                byte[] row = new byte[part.Width * 3], grey = new byte[part.Width * part.Height];
+                for (int y = 0; y < part.Height; y++)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, row.Length);
+                    for (int x = 0; x < part.Width; x++) grey[y * part.Width + x] = (byte)((row[x * 3] + row[x * 3 + 1] * 2 + row[x * 3 + 2]) / 4);
+                }
+                return grey;
+            }
+            finally { src.UnlockBits(d); }
+        }
 
         static Bitmap Scale(Bitmap src, Rectangle part, int w, int h)
         {

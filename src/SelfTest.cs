@@ -13,6 +13,18 @@ namespace Inky
             else { fail++; Console.WriteLine("FAIL " + name); }
         }
 
+        static System.Drawing.Bitmap TextPage(int offset, int ground)
+        {
+            System.Drawing.Bitmap b = new System.Drawing.Bitmap(200, 60, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(b))
+            using (System.Drawing.Font f = new System.Drawing.Font("Segoe UI", 10f))
+            {
+                g.Clear(System.Drawing.Color.FromArgb(ground, ground, ground));
+                for (int i = 0; i < 4; i++) g.DrawString("line " + i + " of some text", f, System.Drawing.Brushes.Black, 4, i * 22 - offset);
+            }
+            return b;
+        }
+
         public static int Run()
         {
             DateTime fixedUtc = new DateTime(2026, 12, 15, 12, 40, 5, DateTimeKind.Utc); // 19:40:05 WIB
@@ -69,6 +81,25 @@ namespace Inky
             Check(crop.Left < 269 && crop.Right > 1267 && crop.Top < 789 && crop.Bottom > 874, "focus crop pads the box");
             fo.Visible = 0.1;
             Check(ScreenShot.CropFor(fo, new System.Drawing.Size(1920, 1080)).IsEmpty, "no crop when target is absent");
+
+            ScreenPoint pt = ApiClient.ParsePoint("```json\n{\"found\":true,\"sure\":95,\"label\":\"Save\",\"box\":[100,200,300,250]}\n```");
+            Check(pt.Usable && pt.Label == "Save" && Math.Abs(pt.Box.Right - 0.3f) < 0.001f, "point parse");
+            pt.Sure = 75;
+            Check(!pt.Usable, "no circle when unsure");
+            Check(!ApiClient.ParsePoint("{\"found\":false,\"box\":[0,0,0,0]}").Usable && !ApiClient.ParsePoint("It is on the left").Usable && !ApiClient.ParsePoint("{\"found\":true,\"sure\":99,\"box\":[1,2]}").Usable, "bad point replies draw nothing");
+            foreach (System.Drawing.Rectangle box in new System.Drawing.Rectangle[] { new System.Drawing.Rectangle(500, 400, 20, 20), new System.Drawing.Rectangle(300, 300, 900, 40), new System.Drawing.Rectangle(600, 200, 80, 500) })
+            {
+                bool covered = false;
+                foreach (System.Drawing.PointF q in PointWindow.Loop(box, new System.Drawing.Rectangle(0, 0, 1920, 1080)))
+                    covered |= System.Drawing.RectangleF.Inflate(box, 3, 3).Contains(q);
+                Check(!covered, "circle stays clear of a " + box.Width + "x" + box.Height + " target");
+            }
+            using (System.Drawing.Bitmap still = TextPage(0, 255), scrolled = TextPage(11, 255), hover = TextPage(0, 225))
+            {
+                System.Drawing.Rectangle all = new System.Drawing.Rectangle(0, 0, 200, 60);
+                Check(ScreenShot.Similar(still, all, still) && ScreenShot.Similar(still, all, hover), "a hover tint keeps the circle");
+                Check(!ScreenShot.Similar(still, all, scrolled), "scrolling removes the circle");
+            }
 
             Check(ConfigStore.IsOpenCode("https://opencode.ai/zen/go/v1") && !ConfigStore.IsOpenCode("https://opencode.ai.evil.com/v1") && !ConfigStore.IsOpenCode("http://localhost:11434/v1"), "OpenCode login stays with OpenCode");
 

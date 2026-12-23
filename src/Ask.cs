@@ -28,6 +28,7 @@ namespace Inky
         Ask current;
         ScreenShot shot;                     // attached to the next question
         readonly InkWindow ink = new InkWindow();
+        readonly PointWindow pointer = new PointWindow();
 
         /* --------------------------- asking --------------------------- */
 
@@ -50,6 +51,7 @@ namespace Inky
             bool fly = Visible;
             if (Visible) HidePalette(false);
             ink.Dismiss(true);
+            pointer.Dismiss(true);
             // The request leaves now; the drop only covers time we would be waiting anyway.
             Run(a);
             Action land = delegate { if (current != a) return; a.Landed = true; ink.Begin(a.Area, a.Status); Sync(a); };
@@ -87,6 +89,7 @@ namespace Inky
                 if (a.Shot != null)
                 {
                     model = string.IsNullOrEmpty(cfg.screenModel) ? cfg.model : cfg.screenModel;
+                    if (cfg.pointing) PointAt(a, model);
                     string detail = await FocusCrop(a, ct);
                     msgs = ApiClient.BuildImageAnswerMessages(a.Query, a.Shot.Base64, detail, a.Shot.Turns);
                 }
@@ -138,6 +141,43 @@ namespace Inky
                 Log("jev focus skipped: " + ex.GetType().Name);
                 return null;
             }
+        }
+
+        /* Runs beside the answer and never holds it up. Any failure simply means no circle. */
+        async void PointAt(Ask a, string model)
+        {
+            CancellationToken ct = a.Cts.Token;
+            try
+            {
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                ScreenPoint p;
+                using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    limit.CancelAfter(20000);
+                    p = await ApiClient.PointAsync(cfg, model, a.Shot.Base64, a.Query, limit.Token);
+                }
+                Log("point found=" + p.Found + " sure=" + p.Sure + " usable=" + p.Usable + " ms=" + sw.ElapsedMilliseconds);
+                if (!p.Usable) return;
+                while (!a.Landed && !ct.IsCancellationRequested) await Task.Delay(40);
+                if (ct.IsCancellationRequested || current != a || !ink.Active) return;
+
+                Size size = a.Shot.Size;
+                Rectangle inShot = Rectangle.Round(new RectangleF(p.Box.X * size.Width, p.Box.Y * size.Height, p.Box.Width * size.Width, p.Box.Height * size.Height));
+                Rectangle target = inShot;
+                target.Offset(a.Shot.Screen.Location);
+                Rectangle clear = Rectangle.Inflate(target, Theme.P(30), Theme.P(30)), avoid = ink.Reach;
+                if (avoid.IntersectsWith(clear))
+                {
+                    avoid = ink.ReachOnOtherSide(a.Area);
+                    if (avoid.IntersectsWith(clear)) { Log("point skipped: under the answer"); return; }
+                    ink.MoveTo(avoid.X);
+                    await Task.Delay(340); // glide, then let the compositor uncover the target
+                    if (ct.IsCancellationRequested || current != a || !ink.Active) return;
+                }
+                if (!Demo && !a.Shot.StillShows(inShot)) { Log("point skipped: screen changed"); return; }
+                pointer.Point(target, p.Label, a.Shot.Screen, avoid, a.Shot.At, delegate { return ink.Active && (Demo || a.Shot.StillShows(inShot)); }, (Action)CloseInk);
+            }
+            catch (Exception ex) { if (!ct.IsCancellationRequested) Log("point failed: " + ex.GetType().Name); }
         }
 
         void Complete(Ask a, string meta, long ms, string model)
@@ -214,6 +254,7 @@ namespace Inky
             stopShown = false;
             CancelAsk();
             ink.Dismiss(false);
+            pointer.Dismiss(false);
         }
 
         void CopyAnswer(string text)
@@ -230,6 +271,7 @@ namespace Inky
         void ShowSaved(HistoryEntry h)
         {
             CancelAsk();
+            pointer.Dismiss(true);
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             HidePalette(false);
             ink.Begin(wa, "");
@@ -250,10 +292,11 @@ namespace Inky
         /* Captures first, then waits for a question. Nothing is sent until Enter. */
         async void AskAboutScreen()
         {
-            bool wasUp = Visible || ink.Visible;
+            bool wasUp = Visible || ink.Visible || pointer.Visible;
             CancelAsk();
             stopShown = false;
             ink.Dismiss(true);
+            pointer.Dismiss(true);
             if (Visible) HidePalette(true);
             settingsOpen = false;
             if (wasUp) await Task.Delay(180); // let the compositor drop our own windows first
