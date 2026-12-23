@@ -23,7 +23,8 @@ namespace Inky
             if (st == "point" || st.StartsWith("ink") || st.StartsWith("live")) { DemoInk(st); return; }
             if (st == "screen") using (Bitmap b = Backdrop(1920, 1080)) AttachShot(ScreenShot.From(new Bitmap(b)));
             ShowPalette();
-            if (st == "settings") OpenSettings();
+            if (st.StartsWith("settings")) OpenSettings();
+            if (st.StartsWith("settings-")) { draft.Use(st.Substring(9)); pickProvider.Select(draft.provider); PopulateProvider(); LayoutActive(); }
             After(900, delegate
             {
                 using (Bitmap bmp = new Bitmap(Width, Height))

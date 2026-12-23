@@ -103,6 +103,23 @@ namespace Inky
 
             Check(ConfigStore.IsOpenCode("https://opencode.ai/zen/go/v1") && !ConfigStore.IsOpenCode("https://opencode.ai.evil.com/v1") && !ConfigStore.IsOpenCode("http://localhost:11434/v1"), "OpenCode login stays with OpenCode");
 
+            AppConfig pc = new AppConfig();
+            pc.apiKey = "go-key"; pc.model = "my-model";
+            pc.Use(Providers.Gemini);
+            Check(pc.apiKey == "" && pc.baseUrl.Contains("googleapis") && pc.model == "gemini-3.5-flash-lite", "a new provider starts with its own settings and no key");
+            pc.apiKey = "gem-key";
+            AppConfig back = pc.For(Providers.Go);
+            Check(back.apiKey == "go-key" && back.model == "my-model" && pc.provider == Providers.Gemini, "switching back restores key and model");
+            string k1, k2;
+            pc.Use(Providers.Custom); pc.baseUrl = "https://opencode.ai/zen/go/v1";
+            ConfigStore.ResolveApiKey(pc, out k1, out k2);
+            Check(k1 == "" && k2 == "none", "a custom server never receives a borrowed login");
+            Check(!ConfigStore.SameHost("http://localhost:11434/v1", "http://localhost:1234/v1") && ConfigStore.SameHost("https://a.b/v1", "https://a.b/v2"), "keys stay with their server");
+            Check(Vault.Seal("secret").StartsWith("dpapi:") && Vault.Open(Vault.Seal("secret")) == "secret" && Vault.Open("old-plain") == "old-plain" && Vault.Open("dpapi:broken") == "", "keys are sealed on disk");
+            List<ModelInfo> many = new List<ModelInfo>();
+            for (int i = 0; i < 300; i++) many.Add(new ModelInfo { id = "m" + i, name = "Model " + i, free = i % 100 == 0 });
+            Check(ModelInfo.Shortlist(many, "").Count == 3 && ModelInfo.Shortlist(many, "m29").Count == 11 && ModelInfo.Shortlist(many, "model").Count == 40, "long model lists show free ones, then search");
+
             Console.WriteLine("RESULT pass=" + pass + " fail=" + fail);
             return fail == 0 ? 0 : 1;
         }

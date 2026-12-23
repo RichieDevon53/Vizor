@@ -17,6 +17,7 @@ namespace Inky
         class Ask
         {
             public string Query;
+            public AppConfig Cfg;            // where this one question goes
             public ScreenShot Shot;          // null for a plain question
             public Rectangle Area;
             public StringBuilder Text = new StringBuilder();
@@ -39,10 +40,12 @@ namespace Inky
             StartAsk(query, shot);
         }
 
-        void StartAsk(string query, ScreenShot withShot)
+        void StartAsk(string query, ScreenShot withShot) { StartAsk(query, withShot, cfg); }
+
+        void StartAsk(string query, ScreenShot withShot, AppConfig with)
         {
             CancelAsk();
-            Ask a = new Ask { Query = query, Shot = withShot, Area = Screen.FromPoint(Visible ? new Point(Left + Width / 2, Top + 8) : Cursor.Position).WorkingArea };
+            Ask a = new Ask { Query = query, Cfg = with.Clone(), Shot = withShot, Area = Screen.FromPoint(Visible ? new Point(Left + Width / 2, Top + 8) : Cursor.Position).WorkingArea };
             a.Status = withShot != null ? Lang.T("Looking at your screen") : Lang.T("Thinking");
             current = a;
             Point from = Visible ? PointToScreen(new Point((int)(MarkRect().X + MarkRect().Width / 2), (int)(MarkRect().Y + MarkRect().Height / 2))) : InkWindow.Landing(a.Area);
@@ -78,18 +81,19 @@ namespace Inky
                     Complete(a, Lang.T("local"), 0, "local");
                     return;
                 }
-                ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
-                if (string.IsNullOrEmpty(apiKey) && ConfigStore.IsOpenCode(cfg.baseUrl))
+                AppConfig cfg = a.Cfg;
+                if (cfg.Info().NeedsKey && !ConfigStore.HasKey(cfg))
                 {
-                    Fail(a, Lang.T("No OpenCode API key found. Add one in Settings, or sign in with `opencode auth login`."));
+                    Fail(a, cfg.provider != Providers.Go ? cfg.Info().Name + Lang.T(" needs an API key. Add one in Settings.") : Lang.T("No OpenCode API key found. Add one in Settings, or sign in with `opencode auth login`."));
                     return;
                 }
+                if (cfg.model.Length == 0) { Fail(a, Lang.T("No model chosen yet. Type its name in Settings.")); return; }
                 string model = cfg.model;
                 List<Dictionary<string, object>> msgs;
                 if (a.Shot != null)
                 {
                     model = string.IsNullOrEmpty(cfg.screenModel) ? cfg.model : cfg.screenModel;
-                    if (cfg.pointing) PointAt(a, model);
+                    if (cfg.pointing && ScreenPoint.Tested(model)) PointAt(a, model);
                     string detail = await FocusCrop(a, ct);
                     msgs = ApiClient.BuildImageAnswerMessages(a.Query, a.Shot.Base64, detail, a.Shot.Turns);
                 }
@@ -109,7 +113,9 @@ namespace Inky
             {
                 if (ct.IsCancellationRequested) return;
                 Log("ask failed: " + ex.GetType().Name);
-                if (ex is HttpRequestException) Fail(a, Lang.T("Could not reach the model server. Check your connection or the API address, then try again."));
+                ApiException api = ex as ApiException;
+                if (api != null && api.OutOfQuota) Fail(a, a.Cfg.Info().Name + Lang.T(" says the limit is reached. Wait a while, or use another provider.") + "\n\n" + ex.Message);
+                else if (ex is HttpRequestException) Fail(a, Lang.T("Could not reach the model server. Check your connection or the API address, then try again."));
                 else if (ex is TimeoutException && a.Text.Length > 0) Fail(a, Lang.T("The model stopped partway through. Try again, or pick another model in Settings."));
                 else if (ex is TimeoutException || ex is OperationCanceledException) Fail(a, Lang.T("The model took too long to respond. Try again, or pick another model in Settings."));
                 else Fail(a, ex.Message);
@@ -120,6 +126,7 @@ namespace Inky
            sent at full resolution. Purely an extra: any failure falls back to the whole screen. */
         async Task<string> FocusCrop(Ask a, CancellationToken ct)
         {
+            AppConfig cfg = a.Cfg;
             if (!cfg.jevFocus || !a.Shot.Downscaled || !ConfigStore.IsOpenCode(cfg.baseUrl)) return null;
             try
             {
@@ -154,7 +161,7 @@ namespace Inky
                 using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     limit.CancelAfter(20000);
-                    p = await ApiClient.PointAsync(cfg, model, a.Shot.Base64, a.Query, limit.Token);
+                    p = await ApiClient.PointAsync(a.Cfg, model, a.Shot.Base64, a.Query, limit.Token);
                 }
                 Log("point found=" + p.Found + " sure=" + p.Sure + " usable=" + p.Usable + " ms=" + sw.ElapsedMilliseconds);
                 if (!p.Usable) return;
@@ -219,10 +226,13 @@ namespace Inky
             stopShown = false;
             if (a.Error != null)
             {
+                // Never switches by itself: the user decides where a question or screen goes.
+                AppConfig go = a.Cfg.For(Providers.Go);
+                bool goReady = a.Cfg.provider != Providers.Go && ConfigStore.HasKey(go);
                 string got = a.Text.Length > 0 ? a.Text + "\n\n" : "";
                 ink.Finish(got + Lang.T("**Could not answer**\n") + a.Error, "");
-                ink.SetActions(Lang.T("Try again"), (Action)delegate { StartAsk(a.Query, a.Shot); },
-                    Lang.T("Settings"), (Action)delegate { ShowPalette(); OpenSettings(); },
+                ink.SetActions(Lang.T("Try again"), (Action)delegate { StartAsk(a.Query, a.Shot, a.Cfg); },
+                    goReady ? Lang.T("Use OpenCode Go") : Lang.T("Settings"), (Action)delegate { if (goReady) StartAsk(a.Query, a.Shot, go); else { ShowPalette(); OpenSettings(); } },
                     Lang.T("Close"), (Action)CloseInk);
                 return;
             }

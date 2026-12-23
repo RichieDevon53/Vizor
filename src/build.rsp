@@ -10,7 +10,9 @@
 /r:System.Windows.Forms.dll
 /r:System.Web.Extensions.dll
 /r:System.Net.Http.dll
+/r:System.Security.dll
 src\Lang.cs
+src\Providers.cs
 src\Config.cs
 src\QuickAnswers.cs
 src\ApiClient.cs

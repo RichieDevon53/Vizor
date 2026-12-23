@@ -62,12 +62,16 @@ namespace Inky
         DoubleBufferedPanel panelSettings;
         Label lblSetTitle, lblShortcut, lblScreenShortcut, lblModel, lblScreenModel, lblApi, lblBaseUrl;
         TextBox txtShortcut, txtScreenShortcut, txtApiKey, txtBaseUrl;
-        ModelPicker cmbModel, cmbScreenModel, pickLeave, pickSide, pickSize, pickMotion;
+        ModelField cmbModel, cmbScreenModel;
+        ModelPicker pickProvider, pickLeave, pickSide, pickSize, pickMotion;
         Label lblLeave, lblSide, lblSize, lblMotion, lblLang;
         ModelPicker pickLang;
+        Label lblProvider, lblNote;
+        AppConfig draft;                      // provider fields being edited; nothing counts until Save
+        List<ModelInfo> draftModels;
         Dictionary<TextBox, FieldBox> fieldHosts = new Dictionary<TextBox, FieldBox>();
         ToggleControl togPoint, togJev, togLogin;
-        SoftButton btnCloseSettings, btnSave, btnRefreshModels, btnClearKey;
+        SoftButton btnCloseSettings, btnSave, btnTest, btnRefreshModels, btnClearKey;
         Label statusLbl;
 
         NotifyIcon tray;
@@ -88,7 +92,7 @@ namespace Inky
         {
             cfg = ConfigStore.LoadConfig();
             history = ConfigStore.LoadHistory();
-            models = ConfigStore.LoadModelCache();
+            models = ConfigStore.LoadModelCache(cfg.provider);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
 
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
@@ -265,13 +269,21 @@ namespace Inky
 
             lblModel = MakeFieldLabel(Lang.T("Answer model"));
             panelSettings.Controls.Add(lblModel);
-            cmbModel = new ModelPicker();
+            cmbModel = new ModelField(MakeInner());
             panelSettings.Controls.Add(cmbModel);
 
             lblScreenModel = MakeFieldLabel(Lang.T("Screen model (must read images)"));
             panelSettings.Controls.Add(lblScreenModel);
-            cmbScreenModel = new ModelPicker();
+            cmbScreenModel = new ModelField(MakeInner());
             panelSettings.Controls.Add(cmbScreenModel);
+
+            lblProvider = MakeFieldLabel(Lang.T("Provider")); pickProvider = new ModelPicker();
+            pickProvider.Changed = delegate { CollectProvider(); draft.Use(pickProvider.SelectedId); PopulateProvider(); LayoutActive(); };
+            lblNote = MakeFieldLabel("");
+            lblNote.TextAlign = ContentAlignment.MiddleLeft;
+            lblNote.AutoEllipsis = true;
+            lblNote.Click += delegate { string url = draft.Info().KeyUrl; if (url.Length > 0) try { System.Diagnostics.Process.Start(url); } catch { } };
+            panelSettings.Controls.AddRange(new Control[] { lblProvider, pickProvider, lblNote });
 
             lblLeave = MakeFieldLabel(Lang.T("Answers fade after")); pickLeave = new ModelPicker();
             lblSide = MakeFieldLabel(Lang.T("Answer position")); pickSide = new ModelPicker();
@@ -300,6 +312,9 @@ namespace Inky
             btnSave.Primary = true;
             panelSettings.Controls.Add(btnSave);
 
+            btnTest = FlatButton(Lang.T("Test"), async delegate { await TestProvider(); });
+            panelSettings.Controls.Add(btnTest);
+
             btnRefreshModels = FlatButton(Lang.T("Reload models"), async delegate { await RefreshModels(); });
             panelSettings.Controls.Add(btnRefreshModels);
 
@@ -327,11 +342,17 @@ namespace Inky
             return l;
         }
 
-        TextBox MakeTextBox()
+        TextBox MakeInner()
         {
             TextBox t = new TextBox();
             t.ForeColor = Theme.TextBody;
             t.Font = Theme.Font(9f, FontStyle.Regular);
+            return t;
+        }
+
+        TextBox MakeTextBox()
+        {
+            TextBox t = MakeInner();
             fieldHosts[t] = new FieldBox(t);
             return t;
         }
@@ -426,7 +447,7 @@ namespace Inky
             int W = Width - padX * 2;
             int y = Theme.P(11);
             lblRecent.SetBounds(padX - Theme.P(2), y, Theme.P(240), Theme.P(22));
-            lblRecent.Text = hasShot ? Lang.T("This screen is only sent when you press Enter") : Lang.T("Recent");
+            lblRecent.Text = hasShot ? Lang.T("Only sent when you press Enter, to ") + cfg.Info().Name : Lang.T("Recent");
             lblRecent.Width = Theme.P(420);
             btnClearHistory.Text = hasShot ? Lang.T("Remove screen") : Lang.T("Clear");
             btnClearHistory.Visible = hasShot || history.Count > 0;
@@ -483,11 +504,13 @@ namespace Inky
             y += Theme.P(24) + Theme.P(6);
 
             y = FieldRow(y, lblShortcut, fieldHosts[txtShortcut], lblScreenShortcut, fieldHosts[txtScreenShortcut]);
+            y = FieldRow(y, lblProvider, pickProvider, lblApi, fieldHosts[txtApiKey]);
             y = FieldRow(y, lblModel, cmbModel, lblScreenModel, cmbScreenModel);
+            lblNote.SetBounds(padX, y - Theme.P(6), W, Theme.P(18));
+            y += Theme.P(18);
             y = FieldRow(y, lblLeave, pickLeave, lblSide, pickSide);
             y = FieldRow(y, lblSize, pickSize, lblMotion, pickMotion);
-            y = FieldRow(y, lblBaseUrl, fieldHosts[txtBaseUrl], lblApi, fieldHosts[txtApiKey]);
-            y = FieldRow(y, lblLang, pickLang, null, null);
+            y = FieldRow(y, lblLang, pickLang, lblBaseUrl, fieldHosts[txtBaseUrl]);
 
             int tx = padX;
             y += Theme.P(2);
@@ -499,7 +522,8 @@ namespace Inky
 
             // Buttons
             btnSave.SetBounds(padX, y, Math.Max(Theme.P(84), btnSave.MeasureWidth(Theme.P(18))), Theme.P(29));
-            btnRefreshModels.SetBounds(btnSave.Right + Theme.P(7), y, btnRefreshModels.MeasureWidth(Theme.P(14)), Theme.P(29));
+            btnTest.SetBounds(btnSave.Right + Theme.P(7), y, btnTest.MeasureWidth(Theme.P(14)), Theme.P(29));
+            btnRefreshModels.SetBounds(btnTest.Right + Theme.P(7), y, btnRefreshModels.MeasureWidth(Theme.P(14)), Theme.P(29));
             btnClearKey.SetBounds(btnRefreshModels.Right + Theme.P(7), y, btnClearKey.MeasureWidth(Theme.P(14)), Theme.P(29));
             statusLbl.SetBounds(padX, y + Theme.P(33), W, Theme.P(18));
             y += Theme.P(33) + Theme.P(18) + Theme.P(10);
@@ -817,10 +841,10 @@ namespace Inky
             }
             else
             {
-                foreach (ModelInfo m in models)
+                foreach (ModelInfo m in ModelInfo.Shortlist(models, ""))
                 {
                     ModelInfo captured = m;
-                    ToolStripMenuItem mi = new ToolStripMenuItem(m.name != null && m.name != m.id ? m.name + "  ·  " + m.id : m.id);
+                    ToolStripMenuItem mi = new ToolStripMenuItem(m.Title().Replace("&", "&&"));
                     mi.Checked = m.id == cfg.model;
                     mi.Click += delegate
                     {
@@ -1016,8 +1040,9 @@ namespace Inky
             if (txtShortcut == null) return;
             txtShortcut.Text = cfg.shortcut;
             txtScreenShortcut.Text = cfg.screenShortcut;
-            cmbModel.SetItems(models, cfg.model);
-            cmbScreenModel.SetItems(models, cfg.screenModel);
+            draft = cfg.Clone();
+            pickProvider.SetChoices(cfg.provider, ProviderChoices());
+            PopulateProvider();
             pickLang.SetChoices(cfg.language, "en", "English", "id", "Bahasa Indonesia");
             pickLeave.SetChoices(cfg.answerSeconds.ToString(), "-1", Lang.T("Automatic, by answer length"), "10", Lang.T("10 seconds"), "20", Lang.T("20 seconds"), "40", Lang.T("40 seconds"), "60", Lang.T("1 minute"), "120", Lang.T("2 minutes"), "0", Lang.T("Never, keep until closed"));
             pickSide.SetChoices(cfg.answerSide, "right", Lang.T("Bottom right"), "left", Lang.T("Bottom left"));
@@ -1026,15 +1051,112 @@ namespace Inky
             togPoint.Checked = cfg.pointing;
             togJev.Checked = cfg.jevFocus;
             togLogin.Checked = cfg.startAtLogin;
-            txtApiKey.Text = "";
-            txtBaseUrl.Text = cfg.baseUrl;
-            string src = apiKeySource == "config" ? Lang.T("saved here") : apiKeySource == "opencode-auth" ? Lang.T("from OpenCode login") : apiKeySource == "env" ? Lang.T("from OPENCODE_API_KEY") : Lang.T("not set");
-            lblApi.Text = "API key (" + src + ")";
-            btnClearKey.Visible = !string.IsNullOrEmpty(cfg.apiKey);
             txtShortcut.Text = cfg.shortcut;
             if (shortcutError.Length > 0) statusLbl.Text = shortcutError;
             else if (screenShortcutError.Length > 0) statusLbl.Text = screenShortcutError;
             RebuildStatusColor();
+        }
+
+        static string[] ProviderChoices()
+        {
+            List<string> list = new List<string>();
+            foreach (Provider p in Providers.All) { list.Add(p.Id); list.Add(p.Id == Providers.Custom ? Lang.T(p.Name) : p.Name); }
+            return list.ToArray();
+        }
+
+        /* Everything that differs per provider, filled from the draft. */
+        void PopulateProvider()
+        {
+            Provider p = draft.Info();
+            draftModels = draft.provider == cfg.provider ? models : ConfigStore.LoadModelCache(draft.provider);
+            cmbModel.SetItems(draftModels, false, draft.model);
+            cmbScreenModel.SetItems(draftModels, true, draft.screenModel);
+            txtApiKey.Text = "";
+            txtBaseUrl.Text = draft.baseUrl;
+            lblBaseUrl.Visible = fieldHosts[txtBaseUrl].Visible = draft.provider == Providers.Custom;
+            lblNote.Text = Lang.T(p.Note);
+            lblNote.Cursor = p.KeyUrl.Length > 0 ? Cursors.Hand : Cursors.Default;
+            statusLbl.Text = "";
+            ShowKeySource();
+            if (Demo) return;
+            if (draft.provider == Providers.Go) ShowGoUsage();
+            if (draft.provider != cfg.provider && (draft.provider == Providers.OpenRouter || ConfigStore.HasKey(draft))) { Task quiet = ListDraftModels(false); }
+        }
+
+        /* Reads the fields back into the draft. */
+        void CollectProvider()
+        {
+            draft.model = cmbModel.Value;
+            draft.screenModel = cmbScreenModel.Value;
+            string typedKey = txtApiKey.Text.Trim(), url = txtBaseUrl.Text.Trim().TrimEnd('/');
+            if (draft.provider == Providers.Custom && url.Length > 0)
+            {
+                if (!ConfigStore.SameHost(url, draft.baseUrl)) draft.apiKey = "";
+                draft.baseUrl = url;
+            }
+            if (typedKey.Length > 0) draft.apiKey = typedKey;
+        }
+
+        async void ShowGoUsage()
+        {
+            AppConfig d = draft;
+            if (!ConfigStore.HasKey(d)) { lblNote.Text = Lang.T("Sign in with `opencode auth login`, or paste an API key."); return; }
+            try
+            {
+                using (CancellationTokenSource limit = new CancellationTokenSource(10000))
+                {
+                    int[] u = await ApiClient.GoUsageAsync(d, limit.Token);
+                    if (draft == d && d.provider == Providers.Go) lblNote.Text = Lang.T("Plan used: ") + u[0] + Lang.T("% of 5 hours, ") + u[1] + Lang.T("% of the week, ") + u[2] + Lang.T("% of the month");
+                }
+            }
+            catch (Exception ex) { Log("usage failed: " + ex.GetType().Name); }
+        }
+
+        /* Tries the settings on screen, saved or not. */
+        async Task TestProvider()
+        {
+            CollectProvider();
+            AppConfig d = draft.Clone();
+            string text, screen;
+            if (d.Info().NeedsKey && !ConfigStore.HasKey(d)) { SetStatus(d.Info().Name + Lang.T(" needs an API key. Add one in Settings.")); return; }
+            if (d.model.Length == 0) { SetStatus(Lang.T("No model chosen yet. Type its name in Settings.")); return; }
+            btnTest.Enabled = false;
+            SetStatus(Lang.T("Testing…"));
+            try
+            {
+                using (CancellationTokenSource limit = new CancellationTokenSource(45000))
+                {
+                    ChatResult r = await ApiClient.StreamChatAsync(d, d.model, ApiClient.BuildAnswerMessages("Reply with OK.", new List<Turn>()), null, limit.Token);
+                    text = r.Text.Trim().Length > 0 ? Lang.T("Answers work, ") + Seconds(r.Ms) : Lang.T("The answer model replied with nothing");
+                }
+            }
+            catch (Exception ex) { btnTest.Enabled = true; SetStatus(Lang.T("Answer model failed: ") + Reason(ex)); return; }
+            SetStatus(text + ".  " + Lang.T("Testing…"));
+            try
+            {
+                using (CancellationTokenSource limit = new CancellationTokenSource(45000))
+                    screen = await ApiClient.CanSeeAsync(d, limit.Token) ? Lang.T("Screen model reads images") : Lang.T("Screen model did not read the test image");
+            }
+            catch (Exception ex) { screen = Lang.T("Screen model failed: ") + Reason(ex); }
+            btnTest.Enabled = true;
+            SetStatus(text + ".  " + screen + ".");
+        }
+
+        static string Reason(Exception ex)
+        {
+            if (ex is OperationCanceledException || ex is TimeoutException) return Lang.T("no reply in time");
+            return ex is System.Net.Http.HttpRequestException ? Lang.T("could not reach the server") : ex.Message.Replace("\n", " ");
+        }
+
+        void SetStatus(string text) { statusLbl.Text = text; statusLbl.ForeColor = Theme.TextCol; }
+
+        void ShowKeySource()
+        {
+            string key, source;
+            ConfigStore.ResolveApiKey(draft, out key, out source);
+            string src = source == "config" ? Lang.T("saved here") : source == "opencode-auth" ? Lang.T("from OpenCode login") : source == "env" ? Lang.T("from OPENCODE_API_KEY") : Lang.T("not set");
+            lblApi.Text = "API key (" + src + ")";
+            btnClearKey.Visible = !string.IsNullOrEmpty(draft.apiKey);
         }
 
         void RebuildStatusColor()
@@ -1060,6 +1182,8 @@ namespace Inky
             lblLang.Text = Lang.T("Language");
             lblBaseUrl.Text = Lang.T("API address (OpenAI-compatible)");
             btnSave.Text = Lang.T("Save");
+            btnTest.Text = Lang.T("Test");
+            lblProvider.Text = Lang.T("Provider");
             btnRefreshModels.Text = Lang.T("Reload models");
             btnClearKey.Text = Lang.T("Remove saved key");
             homeEmpty.Text = Lang.T("Nothing here yet. Answers are written in the corner of your screen.");
@@ -1108,8 +1232,10 @@ namespace Inky
                     return;
                 }
             }
-            if (cmbModel.SelectedId.Length > 0) cfg.model = cmbModel.SelectedId;
-            if (cmbScreenModel.SelectedId.Length > 0) cfg.screenModel = cmbScreenModel.SelectedId;
+            CollectProvider();
+            if (cfg.provider != draft.provider) recent.Clear(); // earlier questions stay with the provider they were sent to
+            cfg.TakeProvider(draft);
+            models = draftModels;
             int.TryParse(pickLeave.SelectedId, out leave);
             cfg.answerSeconds = leave;
             cfg.language = pickLang.SelectedId;
@@ -1121,8 +1247,6 @@ namespace Inky
             cfg.jevFocus = togJev.Checked;
             bool loginChanged = cfg.startAtLogin != togLogin.Checked;
             cfg.startAtLogin = togLogin.Checked;
-            if (txtBaseUrl.Text.Trim().Length > 0) cfg.baseUrl = txtBaseUrl.Text.Trim().TrimEnd('/');
-            if (txtApiKey.Text.Trim().Length > 0) cfg.apiKey = txtApiKey.Text.Trim();
             ConfigStore.SaveConfig(cfg);
             if (loginChanged) SetAutoStart(cfg.startAtLogin);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
@@ -1136,10 +1260,13 @@ namespace Inky
 
         void ClearStoredKey()
         {
-            cfg.apiKey = "";
+            draft.apiKey = "";
+            if (cfg.provider == draft.provider) cfg.apiKey = "";
+            else if (cfg.others.ContainsKey(draft.provider)) cfg.others[draft.provider].apiKey = "";
             ConfigStore.SaveConfig(cfg);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
-            PopulateSettings();
+            txtApiKey.Text = "";
+            ShowKeySource();
             statusLbl.Text = Lang.T("Saved API key removed");
             statusLbl.ForeColor = Theme.TextCol;
             LayoutActive();
@@ -1147,21 +1274,31 @@ namespace Inky
 
         async Task RefreshModels()
         {
-            statusLbl.Text = Lang.T("Loading models…");
-            statusLbl.ForeColor = Theme.Dim;
+            CollectProvider();
+            await ListDraftModels(true);
+        }
+
+        async Task ListDraftModels(bool report)
+        {
+            AppConfig d = draft;
+            string from = d.provider;
+            if (report) { statusLbl.Text = Lang.T("Loading models…"); statusLbl.ForeColor = Theme.Dim; }
             try
             {
-                List<ModelInfo> list = await ApiClient.ListModelsAsync(cfg, CancellationToken.None);
+                List<ModelInfo> list = await ApiClient.ListModelsAsync(d.Clone(), CancellationToken.None);
+                if (list.Count > 0) ConfigStore.SaveModelCache(from, list);
+                if (draft != d || d.provider != from) return; // moved on to another provider meanwhile
                 if (list.Count > 0)
                 {
-                    models = list;
-                    ConfigStore.SaveModelCache(models);
-                    RebuildTrayMenu();
-                    PopulateSettings();
-                    statusLbl.Text = models.Count + Lang.T(" models loaded");
+                    draftModels = list;
+                    if (cfg.provider == from) { models = list; RebuildTrayMenu(); }
+                    cmbModel.SetItems(list, false, cmbModel.Value);
+                    cmbScreenModel.SetItems(list, true, cmbScreenModel.Value);
+                    if (!report) return;
+                    statusLbl.Text = list.Count + Lang.T(" models loaded");
                     statusLbl.ForeColor = Theme.TextCol;
                 }
-                else
+                else if (report)
                 {
                     statusLbl.Text = Lang.T("Could not load models");
                     statusLbl.ForeColor = Theme.TextCol;
@@ -1169,7 +1306,8 @@ namespace Inky
             }
             catch (Exception ex)
             {
-                statusLbl.Text = ex.Message;
+                if (!report) { Log("model list failed: " + ex.GetType().Name); return; }
+                statusLbl.Text = Reason(ex);
                 statusLbl.ForeColor = Theme.TextCol;
             }
             LayoutActive();
@@ -1177,6 +1315,7 @@ namespace Inky
 
         void RefreshModelsQuiet()
         {
+            string from = cfg.provider;
             ApiClient.ListModelsAsync(cfg, CancellationToken.None).ContinueWith(delegate(Task<List<ModelInfo>> t)
             {
                 if (t.IsCompleted && !t.IsFaulted && !t.IsCanceled && t.Result.Count > 0)
@@ -1185,10 +1324,10 @@ namespace Inky
                     {
                         BeginInvoke((MethodInvoker)delegate
                         {
+                            ConfigStore.SaveModelCache(from, t.Result);
+                            if (cfg.provider != from) return;
                             models = t.Result;
-                            ConfigStore.SaveModelCache(models);
                             RebuildTrayMenu();
-                            if (settingsOpen) PopulateSettings();
                         });
                     }
                     catch { }

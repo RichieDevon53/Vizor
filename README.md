@@ -29,18 +29,23 @@ scripts\build.bat
 start.vbs
 ```
 
-Then connect a model, either way:
+Then connect a model in Settings:
 
-- **OpenCode Go** (default): sign in with `opencode auth login`, or add an API key in Settings.
-- **Another OpenAI-compatible server**: set the API address, API key, and models in Settings. A local server can go without a key. This path has not been tested with every provider.
+- **OpenCode Go** (default): sign in with `opencode auth login`, or paste an API key in Settings. Settings shows how much of the plan is used.
+- **Gemini**: paste a key from Google AI Studio. It has a free daily quota, but Google may read and use what you send on it, so keep private and work screens away.
+- **OpenRouter**: paste a key. Models ending in `:free` cost nothing and have a small daily quota.
+- **OpenCode Zen**: paid per request. Its free models are left out because they are reserved for the OpenCode client.
+- **Custom**: any OpenAI-compatible server, such as Ollama. Type the address and model names; the key is optional.
+
+**Test** checks the settings on screen before you save them. Each provider remembers its own key and models. When a provider fails or runs out of quota, Inky offers **Use OpenCode Go** for that question and never switches by itself.
 
 Your OpenCode sign-in is only used for `opencode.ai` and is never sent to another server.
 
 ## Settings
 
-Shortcuts, answer and screen models, how long answers stay, position (bottom right or left), text size, animation, API address, start at login, and language. Inky is in English by default; Bahasa Indonesia is available. Answers follow the language of your question.
+Shortcuts, provider, answer and screen models, how long answers stay, position (bottom right or left), text size, animation, start at login, and language. Inky is in English by default; Bahasa Indonesia is available. Answers follow the language of your question.
 
-**Circle it on screen when I ask where** sends the screenshot in one extra request to the screen model, next to the answer. Turn it off to save usage. Small, closely packed things, such as organs in a diagram, are often left uncircled.
+**Circle it on screen when I ask where** sends the screenshot in one extra request to the screen model, next to the answer. Turn it off to save usage. Small, closely packed things, such as organs in a diagram, are often left uncircled. It currently works with Muse Ember 1.1 only, the one model whose accuracy has been measured.
 
 **Zoom in on the part you ask about** uses [Jev](https://docs.typesafe.ai/) to find the relevant area and sends a close-up, so small text is easier to read. It works with OpenCode only, on screens wider than 1280 px. Jev's image support is experimental; if it fails, Inky uses the plain screenshot.
 
@@ -48,7 +53,7 @@ Shortcuts, answer and screen models, how long answers stay, position (bottom rig
 
 - Questions and screenshots you send go to the model provider you chose, under that provider's data policy.
 - Text history is stored locally in `%APPDATA%\inky`. Screenshots are kept in memory only.
-- An API key entered in Settings is stored as plain text in `%APPDATA%\inky\config.json`.
+- An API key entered in Settings is encrypted for your Windows account in `%APPDATA%\inky\config.json`.
 
 ## Development
 

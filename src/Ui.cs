@@ -578,12 +578,83 @@ namespace Inky
         }
     }
 
-    /* Model selector: a field-shaped button that opens a mono dropdown menu. */
+    /* Model name: type anything, or pick from what the server lists. Typing narrows the list. */
+    public class ModelField : FieldBox
+    {
+        List<ModelInfo> items = new List<ModelInfo>();
+        string settled = "";
+        ContextMenuStrip menu;
+
+        public ModelField(TextBox inner) : base(inner)
+        {
+            inner.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Down) { e.Handled = true; Open(); } };
+        }
+
+        public string Value { get { return Inner.Text.Trim(); } }
+        int ArrowX { get { return Width - Theme.P(30); } }
+
+        public void SetItems(List<ModelInfo> models, bool needImages, string selected)
+        {
+            items = new List<ModelInfo>();
+            foreach (ModelInfo m in models) if (!needImages || m.images != false) items.Add(m);
+            settled = selected ?? "";
+            Inner.Text = settled;
+        }
+
+        void Open()
+        {
+            if (menu != null) menu.Dispose();
+            menu = new ContextMenuStrip();
+            menu.Renderer = new MonoMenuRenderer();
+            menu.Font = Theme.Font(9f, FontStyle.Regular);
+            menu.BackColor = Theme.BgSoft;
+            List<ModelInfo> shown = ModelInfo.Shortlist(items, Value == settled ? "" : Value);
+            foreach (ModelInfo m in shown)
+            {
+                string id = m.id;
+                ToolStripMenuItem mi = new ToolStripMenuItem(m.Title().Replace("&", "&&"));
+                mi.Checked = id == Value;
+                mi.Click += delegate { settled = id; Inner.Text = id; Inner.SelectionStart = id.Length; };
+                menu.Items.Add(mi);
+            }
+            if (shown.Count < items.Count || shown.Count == 0)
+            {
+                ToolStripMenuItem hint = new ToolStripMenuItem(items.Count == 0 ? Lang.T("Type the model name") : Lang.T("Type part of a name to search all ") + items.Count);
+                hint.Enabled = false;
+                menu.Items.Add(hint);
+            }
+            menu.MinimumSize = new Size(Width, 0);
+            menu.Show(this, new Point(0, Height + Theme.P(4)));
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = e.X >= ArrowX ? Cursors.Hand : Cursors.IBeam; }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left && e.X >= ArrowX) Open(); }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            Inner.Width = Math.Max(10, ArrowX - Inner.Left);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            float cx = Width - Theme.P(16), cy = Height / 2f, r = 3.2f * Theme.S;
+            using (Pen pen = new Pen(Theme.Muted, Math.Max(1.2f, 1.3f * Theme.S)))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                e.Graphics.DrawLines(pen, new PointF[] { new PointF(cx - r, cy - r * 0.5f), new PointF(cx, cy + r * 0.5f), new PointF(cx + r, cy - r * 0.5f) });
+            }
+        }
+    }
+
+    /* Choice selector: a field-shaped button that opens a mono dropdown menu. */
     public class ModelPicker : SoftButton
     {
         public readonly List<string> Ids = new List<string>();
         public readonly List<string> Labels = new List<string>();
         public string SelectedId = "";
+        public Action Changed;
         ContextMenuStrip menu;
 
         public ModelPicker()
@@ -591,20 +662,6 @@ namespace Inky
             AlignLeft = true;
             PadLeft = Theme.P(7); // TextRenderer adds ~3px; aligns with FieldBox text
             Font = Theme.Font(9f, FontStyle.Regular);
-        }
-
-        public void SetItems(List<ModelInfo> models, string selected)
-        {
-            Ids.Clear(); Labels.Clear();
-            bool found = false;
-            foreach (ModelInfo m in models)
-            {
-                Ids.Add(m.id);
-                Labels.Add((m.name != null && m.name != m.id) ? m.name + "  ·  " + m.id : m.id);
-                if (m.id == selected) found = true;
-            }
-            if (!found && !string.IsNullOrEmpty(selected)) { Ids.Insert(0, selected); Labels.Insert(0, selected); }
-            Select(selected);
         }
 
         public void SetChoices(string selected, params string[] idThenLabel)
@@ -637,7 +694,7 @@ namespace Inky
                 ToolStripMenuItem mi = new ToolStripMenuItem(Labels[i]);
                 mi.Checked = id == SelectedId;
                 mi.AutoSize = true;
-                mi.Click += delegate { Select(id); };
+                mi.Click += delegate { Select(id); if (Changed != null) Changed(); };
                 menu.Items.Add(mi);
             }
             menu.MinimumSize = new Size(Width, 0);

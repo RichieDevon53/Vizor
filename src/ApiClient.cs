@@ -53,7 +53,9 @@ namespace Inky
             string detail = "";
             try
             {
-                Dictionary<string, object> data = ConfigStore.Json.Deserialize<Dictionary<string, object>>(body);
+                string one = (body ?? "").Trim();
+                if (one.StartsWith("[") && one.EndsWith("]")) one = one.Substring(1, one.Length - 2); // Gemini wraps errors in a list
+                Dictionary<string, object> data = ConfigStore.Json.Deserialize<Dictionary<string, object>>(one);
                 if (data != null)
                 {
                     object err, det, msg;
@@ -82,7 +84,7 @@ namespace Inky
             }
             catch { detail = (body ?? "").Trim(); }
             if (detail.Length > 300) detail = detail.Substring(0, 300);
-            return new Exception("HTTP " + (int)code + (detail.Length > 0 ? " — " + detail : ""));
+            return new ApiException((int)code, "HTTP " + (int)code + (detail.Length > 0 ? " — " + detail : ""));
         }
 
         static HttpRequestMessage NewRequest(HttpMethod method, string url, string apiKey)
@@ -126,12 +128,58 @@ namespace Inky
                     if (type.Length > 0 && type != "chat") continue; // other providers omit the type
                     ModelInfo info = new ModelInfo();
                     info.id = m.TryGetValue("id", out idObj) && idObj != null ? idObj.ToString() : "";
+                    if (info.id.StartsWith("models/")) info.id = info.id.Substring(7);
+                    if (cfg.provider == Providers.Gemini && !System.Text.RegularExpressions.Regex.IsMatch(info.id, "^(gemini|gemma)(?!.*(embed|tts|image|banana|live|audio|transcribe|decision|omni|robotics|computer|aqa|veo|lyria))")) continue;
+                    Dictionary<string, object> cost = Child(Child(m, "cost"), "text"), input = Child(cost, "input"), output = Child(cost, "output");
+                    info.free = info.id.EndsWith(":free") || (input != null && output != null && Num(input, "price") == 0 && Num(output, "price") == 0);
+                    if (info.free && cfg.provider == Providers.Zen) continue; // reserved for the OpenCode client
+                    info.images = ReadsImages(m);
                     info.name = m.TryGetValue("name", out nameObj) && nameObj != null ? nameObj.ToString() : info.id;
                     info.description = m.TryGetValue("description", out descObj) && descObj != null ? descObj.ToString() : "";
                     if (info.id.Length > 0) list.Add(info);
                 }
             }
             return list;
+        }
+
+        static bool? ReadsImages(Dictionary<string, object> m)
+        {
+            object kinds = null;
+            Dictionary<string, object> a = Child(m, "modalities"), b = Child(m, "architecture");
+            if (!(a != null && a.TryGetValue("input", out kinds)) && !(b != null && b.TryGetValue("input_modalities", out kinds))) return null;
+            foreach (object k in AsList(kinds)) if (k != null && k.ToString().StartsWith("image")) return true;
+            return false;
+        }
+
+        /* How much of the Go plan is used: 5 hours, week, month, in percent. */
+        public static async Task<int[]> GoUsageAsync(AppConfig cfg, CancellationToken ct)
+        {
+            string key, source;
+            ConfigStore.ResolveApiKey(cfg, out key, out source);
+            HttpResponseMessage res = await Http.SendAsync(NewRequest(HttpMethod.Get, NormalizeBase(cfg.baseUrl) + "/usage", key), ct);
+            Dictionary<string, object> u = Child(ConfigStore.Json.Deserialize<Dictionary<string, object>>(await ReadAllAsync(res, ct)), "usage");
+            if (Child(u, "monthly") == null) throw new FormatException();
+            return new int[] { (int)Num(Child(u, "rolling"), "percent"), (int)Num(Child(u, "weekly"), "percent"), (int)Num(Child(u, "monthly"), "percent") };
+        }
+
+        /* A code only readable from the picture: proves the model really sees images. */
+        public static async Task<bool> CanSeeAsync(AppConfig cfg, CancellationToken ct)
+        {
+            string jpeg;
+            using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(480, 200))
+            using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
+            {
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(b))
+                using (System.Drawing.Font f = new System.Drawing.Font("Segoe UI", 48f))
+                {
+                    g.Clear(System.Drawing.Color.White);
+                    g.DrawString("7394", f, System.Drawing.Brushes.Black, 120, 50);
+                }
+                b.Save(ms, System.Drawing.Imaging.ImageFormat.Jpeg);
+                jpeg = Convert.ToBase64String(ms.ToArray());
+            }
+            ChatResult r = await StreamChatAsync(cfg, string.IsNullOrEmpty(cfg.screenModel) ? cfg.model : cfg.screenModel, BuildImageAnswerMessages("Which number is shown? Reply with the digits only.", jpeg, null, null), null, ct, "low");
+            return r.Text.Contains("7394");
         }
 
         /* Where in the screenshot is the answer? One yes/no plus one bounding box.
@@ -313,13 +361,15 @@ namespace Inky
             };
             if (!string.IsNullOrEmpty(reasoningEffort)) payload["reasoning_effort"] = reasoningEffort;
             HttpRequestMessage req = NewRequest(HttpMethod.Post, NormalizeBase(cfg.baseUrl) + "/chat/completions", key);
-            req.Headers.TryAddWithoutValidation("x-opencode-session", SessionId);
+            if (ConfigStore.IsOpenCode(cfg.baseUrl)) req.Headers.TryAddWithoutValidation("x-opencode-session", SessionId);
             req.Content = new StringContent(ConfigStore.Json.Serialize(payload), Encoding.UTF8, "application/json");
 
             HttpResponseMessage res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!res.IsSuccessStatusCode)
             {
                 string errBody = await res.Content.ReadAsStringAsync();
+                // Not every compatible server knows the effort setting; it is only a hint.
+                if ((int)res.StatusCode == 400 && payload.ContainsKey("reasoning_effort")) return await StreamChatAsync(cfg, model, messages, onDelta, ct, null);
                 throw ErrorFromBody(res.StatusCode, errBody);
             }
 

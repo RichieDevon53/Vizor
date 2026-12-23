@@ -15,6 +15,10 @@ namespace Inky
         // In tests every wrong location came back at 75 or lower. No circle beats a wrong one.
         const int MinSure = 80;
 
+        /* Self-reported confidence means something different for every model, and some are sure
+           while wrong. Only models measured against MinSure may point. */
+        public static bool Tested(string model) { return (model ?? "").EndsWith("muse-ember-1.1"); }
+
         public bool Found;
         public int Sure;
         public string Label = "";
