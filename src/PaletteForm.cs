@@ -21,6 +21,11 @@ namespace Vizor
         const int HOTKEY_ID = 0x4A01;
         const int HOTKEY_SCREEN_ID = 0x4A02;
         const int WM_HOTKEY = 0x0312;
+
+        /* A second launch asks the running copy to show itself. */
+        static EventWaitHandle RevealSignal() { return new EventWaitHandle(false, EventResetMode.AutoReset, "Vizor_Reveal_v1"); }
+        public static void RevealRunning() { using (EventWaitHandle s = RevealSignal()) s.Set(); }
+        EventWaitHandle reveal;
         const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8;
 
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -1015,6 +1020,7 @@ namespace Vizor
         {
             desk = new Deck.Desk(cfg.theme, !Motion.Reduced);
             desk.Ask = delegate { if ((DateTime.Now - lastHiddenAt).TotalMilliseconds > 260) TogglePalette(); };
+            desk.Settings = delegate { if (Visible && settingsOpen) return; ShowPalette(); OpenSettings(); };
             desk.NextTheme = delegate
             {
                 cfg.theme = Deck.He.Next();
@@ -1024,6 +1030,9 @@ namespace Vizor
                 PopulateSettings();
             };
             desk.NewMenu = delegate { return new ContextMenuStrip { Renderer = new MonoMenuRenderer(), Font = Theme.Font(9f, FontStyle.Regular), ForeColor = Theme.TextBody, BackColor = Theme.BgSoft }; };
+            IntPtr ready = Handle; // the signal comes in on another thread and needs a window to hop to
+            reveal = RevealSignal();
+            ThreadPool.RegisterWaitForSingleObject(reveal, delegate { try { BeginInvoke((MethodInvoker)delegate { Log("reveal"); desk.Reveal(); }); } catch { } }, null, -1, false);
             AnswerWindow.Widget = delegate { return desk.Bounds; };
             RebuildTrayMenu();
         }

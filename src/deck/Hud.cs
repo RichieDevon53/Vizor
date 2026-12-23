@@ -93,7 +93,7 @@ namespace Vizor.Deck
         public static readonly string[] Tabs = { "SESSIONS", "TODAY", "MOM", "JOBS" };
         readonly HeliosList field = new HeliosList(); DateTime last = DateTime.Now;
         public Gateway Gw; public Iris Ir; public bool Collapsed; public int Tab;
-        public Action NextTheme = delegate { }, ToggleSound = delegate { }, Ask = delegate { }, Moved = delegate { }, Relayout = delegate { }, PickDevice = delegate { };
+        public Action NextTheme = delegate { }, ToggleSound = delegate { }, Ask = delegate { }, Settings = delegate { }, Moved = delegate { }, Relayout = delegate { }, PickDevice = delegate { };
         public Action<Sess> Picked = delegate { }; public Action<string> Open = delegate { };
         readonly Timer clock = new Timer(); readonly HashSet<string> shown = new HashSet<string>();
         public int AnchorX = int.MinValue, AnchorY; public bool FromBottom = true;  // AnchorY is the edge that stays put
@@ -150,6 +150,7 @@ namespace Vizor.Deck
             Hits.Add(new Hit { R = new Rectangle(W - 14 - w, f, w, 18), Label = "theme", Do = delegate { NextTheme(); } });
             Hits.Add(new Hit { R = new Rectangle(W - 20 - w - 46, f, 46, 18), Label = "sound", Do = delegate { ToggleSound(); } });
             Hits.Add(new Hit { R = new Rectangle(W - 26 - w - 46 - 38, f, 38, 18), Label = "ask", Do = delegate { Ask(); } });
+            Hits.Add(new Hit { R = new Rectangle(W - 32 - w - 46 - 38 - 38, f, 38, 18), Label = "set", Do = delegate { Settings(); } });
         }
         void LayStrip()
         {
@@ -334,12 +335,13 @@ namespace Vizor.Deck
         {
             Skin t = He.T; int y = H - HeliosList.Foot; He.Fill(g, t.Muted, 0, y, W, HeliosList.Foot); He.Fill(g, t.Border, 0, y, W, 1);
             // What the gateway key has used, or what Iris used today while that is unknown.
-            string a = Ir.Spend >= 0 ? Usd(Ir.Spend) : Ir.Known && Ir.Cost > 0 ? Usd(Ir.Cost) : count.ToString(), b = Ir.Spend >= 0 ? "LITELLM" : Ir.Known && Ir.Cost > 0 ? "IRIS TODAY" : count == 1 ? "SESSION" : "SESSIONS";
+            string a = Ir.Spend >= 0 ? Usd(Ir.Spend) : Ir.Known && Ir.Cost > 0 ? Usd(Ir.Cost) : count.ToString(), b = Ir.Spend >= 0 ? "LLM" : Ir.Known && Ir.Cost > 0 ? "TODAY" : count == 1 ? "SESSION" : "SESSIONS";
             He.Text(g, a, He.SmallB, t.Accent, 14, H - 23); He.Text(g, b, He.Small, t.Fg3, 14 + He.Width(a + " ", He.SmallB), H - 23);
-            foreach (Hit h in Hits.Where(q => q.Label == "theme" || q.Label == "sound" || q.Label == "ask"))
+            foreach (Hit h in Hits.Where(q => q.Label == "theme" || q.Label == "sound" || q.Label == "ask" || q.Label == "set"))
             {
                 He.Box(g, h.R, t.Surface, Over == h ? t.Accent : t.Strong); Color c = Over == h ? t.Fg : t.Fg2;
                 if (h.Label == "ask") He.Text(g, "ASK", He.SmallB, Over == h ? t.Fg : t.Accent, h.R.X + (h.R.Width - He.Width("ASK", He.SmallB)) / 2, h.R.Y + 2);
+                else if (h.Label == "set") He.Text(g, "SET", He.Small, c, h.R.X + (h.R.Width - He.Width("SET", He.Small)) / 2, h.R.Y + 2);
                 else if (h.Label == "theme") { He.Fill(g, t.Accent, h.R.X + 7, h.R.Y + 6, 6, 6); He.Text(g, t.Label.ToUpperInvariant(), He.Small, c, h.R.X + 19, h.R.Y + 2); }
                 else
                 {

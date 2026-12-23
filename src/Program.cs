@@ -47,7 +47,7 @@ namespace Vizor
             bool created;
             using (Mutex mutex = new Mutex(true, "Vizor_SingleInstance_v1", out created))
             {
-                if (!created) return 0;
+                if (!created) { PaletteForm.RevealRunning(); return 0; }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 PaletteForm form = new PaletteForm();

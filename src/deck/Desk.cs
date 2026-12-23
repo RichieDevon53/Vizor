@@ -19,7 +19,7 @@ namespace Vizor.Deck
         static readonly string Conf = Path.Combine(ConfigStore.DataDir, "deck.json");
         readonly Gateway gw = new Gateway(); readonly Iris iris = new Iris(); readonly Hud hud;
         readonly List<Card> cards = new List<Card>(), queue = new List<Card>();
-        public Action Ask = delegate { }, NextTheme = delegate { };
+        public Action Ask = delegate { }, Settings = delegate { }, NextTheme = delegate { };
         public Func<ContextMenuStrip> NewMenu = () => new ContextMenuStrip();
 
         public Desk(string theme, bool motion)
@@ -32,7 +32,7 @@ namespace Vizor.Deck
             shown = !c.ContainsKey("shown") || J.Yes(c, "shown");
             hud = new Hud(gw, iris); hud.Collapsed = J.Yes(c, "collapsed"); hud.Tab = Math.Max(0, Math.Min(3, (int)J.Num(c, "tab")));
             if (c.ContainsKey("x")) { hud.AnchorX = (int)J.Num(c, "x"); hud.AnchorY = (int)J.Num(c, "y"); hud.FromBottom = J.Yes(c, "bottom"); }
-            hud.Relayout = Stack; hud.Moved = Save; hud.Picked = Pick; hud.Ask = () => Ask(); hud.NextTheme = () => NextTheme(); hud.ToggleSound = Mute; hud.Open = OpenFile; hud.PickDevice = Devices;
+            hud.Relayout = Stack; hud.Moved = Save; hud.Picked = Pick; hud.Ask = () => Ask(); hud.Settings = () => Settings(); hud.NextTheme = () => NextTheme(); hud.ToggleSound = Mute; hud.Open = OpenFile; hud.PickDevice = Devices;
 
             gw.Changed = delegate { iris.Gate = gw.State; hud.Build(); foreach (Card k in cards.ToList()) if (k.Q != null) k.Build(); };
             gw.T.Opened = p => { Add(new Card(p, null, false)); Px.Blip("ask"); };
@@ -54,6 +54,7 @@ namespace Vizor.Deck
         public bool Recording { get { return iris.Live && iris.State != "finishing"; } }
         public Rectangle Bounds { get { return hud.Visible ? hud.Bounds : Rectangle.Empty; } }
         public void Toggle() { if (hud.Visible) hud.Hide(); else { hud.Show(); hud.Place(); } shown = hud.Visible; Save(); }
+        public void Reveal() { if (!hud.Visible) Toggle(); if (hud.Collapsed) { hud.Collapsed = false; hud.Build(); Save(); } }
         public void Mute() { Px.Sound = !Px.Sound; Save(); if (Px.Sound) Px.Blip("done"); hud.Invalidate(); }
         public void Veil() { PixelForm.Hidden = !PixelForm.Hidden; hud.Shield(); foreach (Card k in cards) k.Shield(); Save(); }
         public void Look(string theme, bool motion)
