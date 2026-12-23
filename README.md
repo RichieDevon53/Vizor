@@ -1,6 +1,6 @@
-# Inky
+# Vizor
 
-Ask AI anything from anywhere in Windows, including about what is on your screen. The answer is written in ink on white brush strokes in the corner, out of the way of your work.
+Ask AI anything from anywhere in Windows, including about what is on your screen. The answer prints in a small cockpit-style panel in the corner, out of the way of your work.
 
 A native tray app (.NET Framework WinForms): one exe, no dependencies.
 
@@ -14,7 +14,7 @@ A native tray app (.NET Framework WinForms): one exe, no dependencies.
 | `Esc` in the palette | Close the palette and the answer |
 
 - A screenshot is only sent when you press Enter. **Remove screen** discards it.
-- Ask where something is and Inky circles it on your screen. The circle lets clicks through and disappears when you scroll, switch windows, or press `Esc`. If Inky is not sure, it answers in text only.
+- Ask where something is and Vizor locks a target frame onto it on your screen. The frame lets clicks through and disappears when you scroll, switch windows, or press `Esc`. If Vizor is not sure, it answers in text only.
 - Answers fade out on their own after a while. Hover over one to keep it.
 - **Follow up** continues the conversation, with the same screen if the question was about one.
 - Click an item under Recent to reopen its answer.
@@ -37,33 +37,35 @@ Then connect a model in Settings:
 - **OpenCode Zen**: paid per request. Its free models are left out because they are reserved for the OpenCode client.
 - **Custom**: any OpenAI-compatible server, such as Ollama. Type the address and model names; the key is optional.
 
-**Test** checks the settings on screen before you save them. Each provider remembers its own key and models. When a provider fails or runs out of quota, Inky offers **Use OpenCode Go** for that question and never switches by itself.
+**Test** checks the settings on screen before you save them. Each provider remembers its own key and models. When a provider fails or runs out of quota, Vizor offers **Use OpenCode Go** for that question and never switches by itself.
 
 Your OpenCode sign-in is only used for `opencode.ai` and is never sent to another server.
 
 ## Settings
 
-Shortcuts, provider, answer and screen models, how long answers stay, position (bottom right or left), text size, animation, start at login, and language. Inky is in English by default; Bahasa Indonesia is available. Answers follow the language of your question.
+Shortcuts, provider, answer and screen models, how long answers stay, position (bottom right or left), text size, theme (Oblivion, Elite, or NASA), animation, start at login, and language. Vizor is in English by default; Bahasa Indonesia is available. Answers follow the language of your question.
 
-**Circle it on screen when I ask where** sends the screenshot in one extra request to the screen model, next to the answer. Turn it off to save usage. Small, closely packed things, such as organs in a diagram, are often left uncircled. It currently works with Muse Ember 1.1 only, the one model whose accuracy has been measured.
+**Mark it on screen when I ask where** sends the screenshot in one extra request to the screen model, next to the answer. Turn it off to save usage. Small, closely packed things, such as organs in a diagram, are often left unmarked. It currently works with Muse Ember 1.1 only, the one model whose accuracy has been measured.
 
-**Zoom in on the part you ask about** uses [Jev](https://docs.typesafe.ai/) to find the relevant area and sends a close-up, so small text is easier to read. It works with OpenCode only, on screens wider than 1280 px. Jev's image support is experimental; if it fails, Inky uses the plain screenshot.
+**Zoom in on the part you ask about** uses [Jev](https://docs.typesafe.ai/) to find the relevant area and sends a close-up, so small text is easier to read. It works with OpenCode only, on screens wider than 1280 px. Jev's image support is experimental; if it fails, Vizor uses the plain screenshot.
 
 ## Privacy
 
 - Questions and screenshots you send go to the model provider you chose, under that provider's data policy.
-- Text history is stored locally in `%APPDATA%\inky`. Screenshots are kept in memory only.
-- An API key entered in Settings is encrypted for your Windows account in `%APPDATA%\inky\config.json`.
+- Text history is stored locally in `%APPDATA%\vizor`. Screenshots are kept in memory only.
+- An API key entered in Settings is encrypted for your Windows account in `%APPDATA%\vizor\config.json`.
 
 ## Development
 
 ```bat
-Inky.exe --selftest > result.txt
-Inky.exe --demo ink --shot C:\path\ink.png
+Vizor.exe --selftest > result.txt
+Vizor.exe --demo answer --shot C:\path\answer.png
 ```
 
-Demo states: `home`, `screen`, `settings`, `ink`, `inklong`, `inkerror`, `inkfade`, `point`, and `live` (sends a real request; use `--ask` and `--image`). Add `--lang id` for Indonesian.
+Demo states: `home`, `screen`, `settings`, `lens`, `answer`, `answerlong`, `answererror`, `answerfade`, `point`, and `live` (sends a real request; use `--ask` and `--image`). Add `--lang id` for Indonesian, or `--theme elite` for another palette.
 
 Interface text is written in English in the code; translations live in `src/Lang.cs`. Visual rules are in [DESIGN.md](DESIGN.md). Icons are generated with `uv run --no-project --with pillow python scripts/generate_icon.py`.
 
-Inky is a personal project and is not affiliated with OpenCode or TypeSafe AI.
+Vizor is a personal project and is not affiliated with OpenCode or TypeSafe AI.
+
+The look is based on chuanqisun's [Helios study](https://code.chuanqisun.com/continuous-ui/). Space Grotesk and IBM Plex Mono are bundled under the SIL Open Font License; see `assets/fonts`.

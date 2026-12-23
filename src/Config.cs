@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace Inky
+namespace Vizor
 {
     public class AppConfig
     {
@@ -25,6 +25,7 @@ namespace Inky
         public int answerSeconds { get; set; }     // -1 = by length, 0 = stay until closed
         public string answerSide { get; set; }     // right | left
         public string textSize { get; set; }       // small | normal | large
+        public string theme { get; set; }          // see Theme.Skins
         public string motion { get; set; }         // normal | fast | off
 
         public AppConfig()
@@ -46,6 +47,7 @@ namespace Inky
             answerSeconds = -1;
             answerSide = "right";
             textSize = "normal";
+            theme = "oblivion";
             motion = "normal";
         }
 
@@ -126,16 +128,16 @@ namespace Inky
         static ConfigStore()
         {
             string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            DataDir = Path.Combine(root, "inky");
-            // Inky used to be called Jev Palette: bring settings and history along, leave the originals.
-            string before = Path.Combine(root, "jev-palette");
+            DataDir = Path.Combine(root, "vizor");
+            // Vizor used to be Inky, and Jev Palette before that: bring settings and history along, leave the originals.
             try
             {
-                if (!Directory.Exists(DataDir) && Directory.Exists(before))
+                foreach (string name in new string[] { "inky", "jev-palette" })
                 {
+                    string before = Path.Combine(root, name);
+                    if (Directory.Exists(DataDir) || !Directory.Exists(before)) continue;
                     Directory.CreateDirectory(DataDir);
-                    foreach (string name in new string[] { "config.json", "history.json", "models.json" })
-                        if (File.Exists(Path.Combine(before, name))) File.Copy(Path.Combine(before, name), Path.Combine(DataDir, name));
+                    foreach (string file in Directory.GetFiles(before, "*.json")) File.Copy(file, Path.Combine(DataDir, Path.GetFileName(file)));
                 }
             }
             catch { }
@@ -185,6 +187,7 @@ namespace Inky
                         cfg.answerSeconds = Math.Max(-1, loaded.answerSeconds);
                         cfg.answerSide = loaded.answerSide == "left" ? "left" : "right";
                         cfg.textSize = loaded.textSize ?? "normal";
+                        cfg.theme = loaded.theme ?? "oblivion";
                         cfg.motion = loaded.motion ?? "normal";
                         if (loaded.maxHistory > 0) cfg.maxHistory = loaded.maxHistory;
                     }

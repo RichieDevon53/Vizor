@@ -1,7 +1,6 @@
-"""Generate Inky icons: an ink drop on a white brush stroke, the way answers are written.
+"""Generate Vizor icons: a target frame with a V, the visor locking on.
 
-Rendered at 4x and downsampled per size. Geometry
-mirrors Theme.DropPath and Theme.DrawMark in src/Ui.cs; keep them in sync.
+Rendered large and downsampled per size. Geometry mirrors Theme.DrawMark in src/Theme.cs; keep them in sync.
 """
 from pathlib import Path
 
@@ -9,41 +8,33 @@ from PIL import Image, ImageDraw
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 SS = 8
-INK = (10, 10, 10, 255)
-EDGE = (62, 62, 62, 255)  # keeps the tile visible on a black taskbar
-PAPER = (245, 245, 245, 255)
-
-# Cubic segments in the drop's own box: start, control, control, end
-DROP = [
-    ((0.66, 0.00), (0.70, 0.24), (1.00, 0.40), (1.00, 0.66)),
-    ((1.00, 0.66), (1.00, 0.86), (0.78, 1.00), (0.50, 1.00)),
-    ((0.50, 1.00), (0.22, 1.00), (0.00, 0.86), (0.00, 0.65)),
-    ((0.00, 0.65), (0.00, 0.40), (0.52, 0.34), (0.66, 0.00)),
-]
-DROP_BOX = (0.31, 0.25, 0.34, 0.50)  # x, y, w, h within the mark
-STROKE = [(0.04, 0.25), (0.88, 0.15), (0.97, 0.2), (0.87, 0.32), (1.0, 0.4), (0.9, 0.51), (0.98, 0.62), (0.83, 0.71), (0.91, 0.81), (0.09, 0.88), (0.02, 0.76), (0.06, 0.61), (0.0, 0.46), (0.07, 0.35)]
+CANVAS = (6, 9, 14, 255)
+EDGE = (45, 63, 86, 255)  # keeps the tile visible on a black taskbar
+FRAME = (174, 190, 208, 255)
+ACCENT = (56, 232, 255, 255)
 
 
-def drop_points(steps: int = 40):
-    x, y, w, h = DROP_BOX
-    for a, b, c, d in DROP:
-        for i in range(steps):
-            t = i / steps
-            k = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3)
-            px, py = (sum(m * p[n] for m, p in zip(k, (a, b, c, d))) for n in (0, 1))
-            yield x + px * w, y + py * h
+def box(x0, y0, x1, y1):
+    return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
 
 
 def render(size: int) -> Image.Image:
     s = size * SS
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=s * 0.22, fill=INK, outline=EDGE, width=max(SS // 2, round(s * 0.012)))
-    # Small sizes give the mark more of the tile so the drop stays readable.
-    inset = s * (0.07 if size <= 24 else 0.13)
+    small = size <= 24
+    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=s * 0.09, fill=CANVAS, outline=EDGE, width=max(SS // 2, round(s * 0.012)))
+    inset = s * (0.08 if small else 0.17)  # small sizes give the mark more of the tile
     m = s - 2 * inset
-    for shape, fill in ((STROKE, PAPER), (list(drop_points()), INK)):
-        d.polygon([(inset + px * m, inset + py * m) for px, py in shape], fill=fill)
+    w, leg = m * (0.1 if small else 0.085), m * 0.27
+    for sx in (0, 1):
+        for sy in (0, 1):
+            x, y, dx, dy = inset + sx * m, inset + sy * m, 1 - 2 * sx, 1 - 2 * sy
+            d.rectangle(box(x, y, x + dx * leg, y + dy * w), fill=FRAME)
+            d.rectangle(box(x, y, x + dx * w, y + dy * leg), fill=FRAME)
+    t = 0.085 if small else 0.07  # half the width of a V stroke, measured level
+    v = [(0.27 - t, 0.28), (0.27 + t, 0.28), (0.5, 0.60), (0.73 - t, 0.28), (0.73 + t, 0.28), (0.5 + t * 0.72, 0.76), (0.5 - t * 0.72, 0.76)]
+    d.polygon([(inset + a * m, inset + b * m) for a, b in v], fill=ACCENT)
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 

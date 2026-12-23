@@ -5,4 +5,4 @@ if errorlevel 1 (
   echo Build failed.
   exit /b 1
 )
-Inky.exe --selftest
+Vizor.exe --selftest

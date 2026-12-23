@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Inky
+namespace Vizor
 {
     static class SelfTest
     {
@@ -89,10 +89,8 @@ namespace Inky
             Check(!ApiClient.ParsePoint("{\"found\":false,\"box\":[0,0,0,0]}").Usable && !ApiClient.ParsePoint("It is on the left").Usable && !ApiClient.ParsePoint("{\"found\":true,\"sure\":99,\"box\":[1,2]}").Usable, "bad point replies draw nothing");
             foreach (System.Drawing.Rectangle box in new System.Drawing.Rectangle[] { new System.Drawing.Rectangle(500, 400, 20, 20), new System.Drawing.Rectangle(300, 300, 900, 40), new System.Drawing.Rectangle(600, 200, 80, 500) })
             {
-                bool covered = false;
-                foreach (System.Drawing.PointF q in PointWindow.Loop(box, new System.Drawing.Rectangle(0, 0, 1920, 1080)))
-                    covered |= System.Drawing.RectangleF.Inflate(box, 3, 3).Contains(q);
-                Check(!covered, "circle stays clear of a " + box.Width + "x" + box.Height + " target");
+                System.Drawing.Rectangle fr = PointWindow.Frame(box, new System.Drawing.Rectangle(0, 0, 1920, 1080));
+                Check(System.Drawing.Rectangle.Inflate(fr, -5, -5).Contains(box), "the frame stays clear of a " + box.Width + "x" + box.Height + " target");
             }
             using (System.Drawing.Bitmap still = TextPage(0, 255), scrolled = TextPage(11, 255), hover = TextPage(0, 225))
             {

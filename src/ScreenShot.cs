@@ -6,7 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Windows.Forms;
 
-namespace Inky
+namespace Vizor
 {
     public class ScreenFocus
     {
@@ -60,12 +60,6 @@ namespace Inky
         }
 
         public string Crop(Rectangle r) { return Encode(Full, r, CropMax); }
-
-        /* Colour at a desktop position, as captured. */
-        public Color At(Point desktop)
-        {
-            return Full.GetPixel(Math.Max(0, Math.Min(Full.Width - 1, desktop.X - Screen.X)), Math.Max(0, Math.Min(Full.Height - 1, desktop.Y - Screen.Y)));
-        }
 
         /* Does this part of the screen still look the way it did in the capture? Notices scrolling,
            switching windows and closing tabs alike, without caring which one happened. */

@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace Inky
+namespace Vizor
 {
     /* Borderless top-level window with per-pixel alpha that never takes focus.
        Fully transparent pixels let clicks through to whatever is underneath. */
@@ -107,40 +107,33 @@ namespace Inky
         }
     }
 
-    /* The palette lets go of a single drop that falls to the corner where the answer is written. */
-    public class DropFlight : LayeredForm
+    /* The palette does not close: its panel shrinks and travels to the corner, where it is the answer. */
+    public class PanelFlight : LayeredForm
     {
-        public static void Launch(Point from, Point to, Action landed)
+        public static void Launch(Rectangle from, Rectangle to, Action landed)
         {
             if (Motion.Reduced) { landed(); return; }
-            DropFlight f = new DropFlight();
-            int size = Theme.P(76);
-            Rectangle b = new Rectangle(from.X - size / 2, from.Y - size / 2, size, size);
-            f.Bounds = b;
+            PanelFlight f = new PanelFlight();
+            Size room = new Size(Math.Max(from.Width, to.Width), Math.Max(from.Height, to.Height)); // one surface for the whole trip
+            f.Bounds = new Rectangle(from.Location, room);
             f.Show();
-            Motion.Run(0, 1, 360 / Motion.Pace, delegate(double t) { return t; }, delegate(double t)
+            Motion.Run(0, 1, 300 / Motion.Pace, delegate(double t) { return t; }, delegate(double t)
             {
-                // Sideways glide eases out while gravity eases in: an arc, not a straight tween.
-                double ex = 1 - Math.Pow(1 - t, 2.2), ey = Math.Pow(t, 2.1);
-                double dx = (to.X - from.X) * 2.2 * Math.Pow(1 - t, 1.2), dy = (to.Y - from.Y) * 2.1 * Math.Pow(t, 1.1);
-                float angle = (float)(Math.Atan2(dy, dx) * 180 / Math.PI) - 90f;
-                b.X = (int)Math.Round(from.X + (to.X - from.X) * ex) - size / 2;
-                b.Y = (int)Math.Round(from.Y + (to.Y - from.Y) * ey) - size / 2;
-                f.Present(b, Math.Min(1, t * 8), delegate(Graphics g)
+                double size = 1 - Math.Pow(1 - t, 4), go = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+                Rectangle r = new Rectangle((int)Mix(from.X, to.X, go), (int)Mix(from.Y, to.Y, go), (int)Mix(from.Width, to.Width, size), (int)Mix(from.Height, to.Height, size));
+                f.Present(new Rectangle(r.Location, room), 1, delegate(Graphics g)
                 {
-                    g.TranslateTransform(size / 2f, size / 2f);
-                    g.RotateTransform(angle);
-                    float r = Theme.P(9), s = 1f + 0.55f * (float)Math.Sin(Math.PI * Math.Min(1, t * 1.1));
-                    g.ScaleTransform(1f / (float)Math.Sqrt(s), s);
-                    using (GraphicsPath p = Theme.DropPath(new RectangleF(-r, -r * 1.35f, r * 2, r * 2.5f)))
-                    using (SolidBrush ink = new SolidBrush(Theme.Bg))
-                    using (Pen rim = new Pen(Theme.Paper, Theme.P(2)))
-                    {
-                        g.DrawPath(rim, p);
-                        g.FillPath(ink, p);
-                    }
+                    Rectangle p = new Rectangle(Point.Empty, r.Size);
+                    int head = Math.Min(p.Height, Theme.P(30));
+                    Theme.Fill(g, Theme.T.Surface, 0, 0, p.Width, p.Height);
+                    Theme.Fill(g, Theme.T.Muted, 0, 0, p.Width, head);
+                    Theme.Fill(g, Theme.T.Accent, Theme.P(14), (head - Theme.P(6)) / 2 + Theme.Px, Theme.P(6), Theme.P(6));
+                    Theme.Outline(g, Theme.T.Accent, p, Theme.Px);
+                    Theme.Brackets(g, Theme.T.Accent, p, Theme.P(10), Theme.P(2));
                 });
-            }, delegate { f.Close(); f.Dispose(); landed(); });
+            }, delegate { landed(); f.Close(); f.Dispose(); });
         }
+
+        static double Mix(double a, double b, double t) { return Math.Round(a + (b - a) * t); }
     }
 }

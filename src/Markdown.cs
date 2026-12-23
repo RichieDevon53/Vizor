@@ -3,16 +3,16 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Inky
+namespace Vizor
 {
     [Flags]
-    public enum InkStyle { Normal = 0, Bold = 1, Italic = 2, Code = 4, Head = 8, Soft = 16 }
+    public enum RunStyle { Normal = 0, Bold = 1, Italic = 2, Code = 4, Head = 8, Soft = 16 }
 
     public class MdRun
     {
         public string Text;
-        public InkStyle Style;
-        public MdRun(string text, InkStyle style) { Text = text; Style = style; }
+        public RunStyle Style;
+        public MdRun(string text, RunStyle style) { Text = text; Style = style; }
     }
 
     public class MdBlock
@@ -50,7 +50,7 @@ namespace Inky
                     // A closing fence arrives one backtick at a time.
                     if (last && streaming && Regex.IsMatch(line, @"^\s*`{1,2}$")) continue;
                     MdBlock code = new MdBlock { Code = true, Gap = gap && blocks.Count > 0 };
-                    code.Runs.Add(new MdRun(line.Replace("\t", "    "), InkStyle.Code));
+                    code.Runs.Add(new MdRun(line.Replace("\t", "    "), RunStyle.Code));
                     blocks.Add(code);
                     gap = false;
                     continue;
@@ -66,19 +66,19 @@ namespace Inky
                 else if ((m = HeadRe.Match(line)).Success)
                 {
                     b.Gap = blocks.Count > 0;
-                    Inline(b.Runs, m.Groups[1].Value, InkStyle.Bold | InkStyle.Head);
+                    Inline(b.Runs, m.Groups[1].Value, RunStyle.Bold | RunStyle.Head);
                 }
                 else if ((m = ItemRe.Match(line)).Success)
                 {
                     string mark = m.Groups[2].Value;
                     b.Marker = char.IsDigit(mark[0]) ? mark : "\u2022";
                     b.Indent = 1 + Math.Min(3, m.Groups[1].Value.Replace("\t", "  ").Length / 2);
-                    Inline(b.Runs, m.Groups[3].Value, InkStyle.Normal);
+                    Inline(b.Runs, m.Groups[3].Value, RunStyle.Normal);
                 }
                 else if (line.TrimStart().StartsWith(">"))
                 {
                     b.Indent = 1;
-                    Inline(b.Runs, line.TrimStart().TrimStart('>', ' '), InkStyle.Italic);
+                    Inline(b.Runs, line.TrimStart().TrimStart('>', ' '), RunStyle.Italic);
                 }
                 else if (TableSepRe.IsMatch(line)) continue;
                 else if (line.TrimStart().StartsWith("|"))
@@ -87,17 +87,17 @@ namespace Inky
                     string[] cells = line.Trim().Trim('|').Split('|');
                     for (int c = 0; c < cells.Length; c++)
                     {
-                        if (c > 0) b.Runs.Add(new MdRun("  /  ", InkStyle.Soft));
-                        Inline(b.Runs, cells[c].Trim(), header ? InkStyle.Bold : InkStyle.Normal);
+                        if (c > 0) b.Runs.Add(new MdRun("  /  ", RunStyle.Soft));
+                        Inline(b.Runs, cells[c].Trim(), header ? RunStyle.Bold : RunStyle.Normal);
                     }
                 }
-                else Inline(b.Runs, line.Trim(), InkStyle.Normal);
+                else Inline(b.Runs, line.Trim(), RunStyle.Normal);
                 blocks.Add(b);
             }
             return blocks;
         }
 
-        static void Inline(List<MdRun> runs, string s, InkStyle baseStyle)
+        static void Inline(List<MdRun> runs, string s, RunStyle baseStyle)
         {
             StringBuilder buf = new StringBuilder();
             bool bold = false, italic = false;
@@ -105,7 +105,7 @@ namespace Inky
             Action flush = delegate
             {
                 if (buf.Length == 0) return;
-                runs.Add(new MdRun(buf.ToString(), baseStyle | (bold ? InkStyle.Bold : 0) | (italic ? InkStyle.Italic : 0)));
+                runs.Add(new MdRun(buf.ToString(), baseStyle | (bold ? RunStyle.Bold : 0) | (italic ? RunStyle.Italic : 0)));
                 buf.Length = 0;
             };
             while (i < s.Length)
@@ -119,7 +119,7 @@ namespace Inky
                     flush();
                     int end = s.IndexOf('`', i + 1);
                     string code = end < 0 ? s.Substring(i + 1) : s.Substring(i + 1, end - i - 1);
-                    if (code.Length > 0) runs.Add(new MdRun(code, (baseStyle & InkStyle.Head) | InkStyle.Code));
+                    if (code.Length > 0) runs.Add(new MdRun(code, (baseStyle & RunStyle.Head) | RunStyle.Code));
                     i = end < 0 ? s.Length : end + 1;
                     continue;
                 }

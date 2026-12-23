@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Inky
+namespace Vizor
 {
     public class QuickResult
     {

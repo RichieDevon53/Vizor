@@ -7,12 +7,12 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Timer = System.Windows.Forms.Timer;
 
-namespace Inky
+namespace Vizor
 {
     /* Where one thing is on a screenshot, as told by the screen model. */
     public class ScreenPoint
     {
-        // In tests every wrong location came back at 75 or lower. No circle beats a wrong one.
+        // In tests every wrong location came back at 75 or lower. No target beats a wrong one.
         const int MinSure = 80;
 
         /* Self-reported confidence means something different for every model, and some are sure
@@ -27,24 +27,26 @@ namespace Inky
         public bool Usable { get { return Found && Sure >= MinSure && Box.Width > 0 && Box.Height > 0 && Box.Width * Box.Height < 0.35f; } }
     }
 
-    /* The circle, arrow and title drawn over the thing the question is about. Clicks pass
-       through, focus stays put, and it leaves as soon as that spot on the screen changes. */
+    /* The target lock drawn around the thing the question is about: brackets close in on it, then
+       a line runs to a tag with its name. Clicks pass through, focus stays put, and it leaves as
+       soon as that spot on the screen changes. */
     public class PointWindow : LayeredForm
     {
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
 
-        PointF[] loop = new PointF[0], arrow = new PointF[0];
-        RectangleF title;
-        string label = "";
-        Rectangle area;
+        const double LockMs = 950;
+
+        Rectangle frame, tag, area;
+        PointF[] lead = new PointF[0];
+        string label = "", sure = "";
         double t, opacity = 1;
-        bool active, onDark;
+        bool active;
         Tween draw, fade;
         readonly Timer watch = new Timer();
         Func<bool> stillThere;
         Action escaped;
 
-        public PointWindow() { Text = "Inky"; watch.Interval = 120; watch.Tick += delegate { Watch(); }; }
+        public PointWindow() { Text = "Vizor"; watch.Interval = 120; watch.Tick += delegate { Watch(); }; }
 
         public bool Active { get { return active; } }
         public Rectangle Area { get { return area; } }
@@ -55,29 +57,23 @@ namespace Inky
         }
 
         /* target and screen are in desktop pixels; avoid is where the answer sits. */
-        public void Point(Rectangle target, string text, Rectangle screen, Rectangle avoid, Func<Point, Color> under, Func<bool> stillThere, Action escaped)
+        public void Point(Rectangle target, string text, int confidence, Rectangle screen, Rectangle avoid, Func<bool> stillThere, Action escaped)
         {
             Dismiss(true);
             this.stillThere = stillThere; this.escaped = escaped;
             label = Clean(text);
-            loop = Loop(target, screen);
-            float light = 0;
-            foreach (PointF p in loop) light += under(System.Drawing.Point.Round(p)).GetBrightness();
-            onDark = light / loop.Length < 0.42f;
-            RectangleF around = BoundsOf(loop);
-            title = label.Length == 0 ? RectangleF.Empty : PlaceTitle(around, screen, avoid);
-            arrow = title.IsEmpty ? new PointF[0] : Arrow(title, around, loop);
-            RectangleF all = around;
-            if (!title.IsEmpty) all = RectangleF.Union(RectangleF.Union(all, title), BoundsOf(arrow));
-            all.Inflate(Theme.P(18), Theme.P(18));
-            area = Rectangle.Round(all);
+            sure = confidence + "%";
+            frame = Frame(target, screen);
+            tag = label.Length == 0 ? Rectangle.Empty : PlaceTag(screen, avoid);
+            lead = tag.IsEmpty ? new PointF[0] : Lead();
+            area = Rectangle.Inflate(tag.IsEmpty ? frame : Rectangle.Union(frame, tag), Theme.P(64), Theme.P(64));
             t = 0; opacity = 1; active = true;
             Bounds = area;
             Show();
             TopMost = true;
-            GetAsyncKeyState(0x1B); // forget an Esc pressed before the circle existed
+            GetAsyncKeyState(0x1B); // forget an Esc pressed before the target existed
             watch.Start();
-            draw = Motion.Run(0, 1, 950 / Motion.Pace, delegate(double v) { return v; }, delegate(double v) { t = v; Render(); }, delegate { draw = null; });
+            draw = Motion.Run(0, 1, LockMs / Motion.Pace, delegate(double v) { return v; }, delegate(double v) { t = v; Render(); }, delegate { draw = null; });
         }
 
         public void Dismiss(bool instant)
@@ -112,166 +108,132 @@ namespace Inky
 
         /* --------------------------- geometry --------------------------- */
 
-        /* A hand-drawn turn and a bit around the target. The curve gets squarer until the whole
-           target fits inside, so ink never covers what is being pointed at. */
-        public static PointF[] Loop(Rectangle target, Rectangle screen)
+        /* Always outside the target, so nothing covers what is being pointed at. */
+        public static Rectangle Frame(Rectangle target, Rectangle screen)
         {
-            float hw = Math.Max(target.Width, Theme.P(18)) / 2f, hh = Math.Max(target.Height, Theme.P(18)) / 2f;
-            float cx = target.X + target.Width / 2f, cy = target.Y + target.Height / 2f, pad = Theme.P(9);
-            float a = hw + Math.Min(hw * 0.3f, Theme.P(26)) + pad, b = hh + Math.Min(hh * 0.3f, Theme.P(26)) + pad;
-            double n = 2;
-            while (n < 14 && Math.Pow((hw + pad * 0.6) / a, n) + Math.Pow((hh + pad * 0.6) / b, n) > 1) n += 0.25;
-            const int Steps = 132;
-            PointF[] pts = new PointF[Steps + 1];
-            float edge = Theme.P(5);
-            for (int i = 0; i <= Steps; i++)
-            {
-                double u = i / (double)Steps, ang = (-128 + 392 * u) * Math.PI / 180, c = Math.Cos(ang), s = Math.Sin(ang);
-                float drift = Theme.P(1) + (float)(u * u) * Theme.P(6); // the end passes outside the start
-                float x = cx + (float)(Math.Sign(c) * Math.Pow(Math.Abs(c), 2 / n)) * (a + drift);
-                float y = cy + (float)(Math.Sign(s) * Math.Pow(Math.Abs(s), 2 / n)) * (b + drift);
-                pts[i] = new PointF(Math.Max(screen.Left + edge, Math.Min(screen.Right - edge, x)), Math.Max(screen.Top + edge, Math.Min(screen.Bottom - edge, y)));
-            }
-            return pts;
+            int growX = Math.Max(Theme.P(9), (Theme.P(36) - target.Width) / 2), growY = Math.Max(Theme.P(9), (Theme.P(36) - target.Height) / 2);
+            Rectangle r = Rectangle.Inflate(target, growX, growY);
+            return Rectangle.Intersect(r, Rectangle.Inflate(screen, -Theme.P(3), -Theme.P(3)));
         }
 
-        static RectangleF BoundsOf(PointF[] p)
+        Rectangle PlaceTag(Rectangle screen, Rectangle avoid)
         {
-            float l = p[0].X, t = p[0].Y, r = l, b = t;
-            foreach (PointF q in p) { l = Math.Min(l, q.X); r = Math.Max(r, q.X); t = Math.Min(t, q.Y); b = Math.Max(b, q.Y); }
-            return RectangleF.FromLTRB(l, t, r, b);
-        }
-
-        static Font TitleFont { get { return InkLayout.FontFor(InkStyle.Bold); } }
-
-        RectangleF PlaceTitle(RectangleF around, Rectangle screen, Rectangle avoid)
-        {
-            float w = TextRenderer.MeasureText(label, TitleFont).Width + Theme.P(26), h = Theme.P(34), gap = Theme.P(44), rise = Theme.P(30);
-            float cx = around.X + around.Width / 2, cy = around.Y + around.Height / 2;
-            RectangleF[] spots =
+            int w = (int)Math.Ceiling(AnswerLayout.Measure(label, TagFont) + AnswerLayout.Measure(sure, Theme.Label)) + Theme.P(36), h = Theme.P(30), gap = Theme.P(40), off = Theme.P(26);
+            Rectangle f = frame;
+            Rectangle[] spots =
             {
-                new RectangleF(around.Right + gap, around.Top - rise, w, h),
-                new RectangleF(around.Left - gap - w, around.Top - rise, w, h),
-                new RectangleF(around.Right + gap, around.Bottom + rise - h, w, h),
-                new RectangleF(around.Left - gap - w, around.Bottom + rise - h, w, h),
-                new RectangleF(cx + Theme.P(20), around.Bottom + gap, w, h),
-                new RectangleF(cx - Theme.P(20) - w, around.Bottom + gap, w, h),
-                new RectangleF(cx + Theme.P(20), around.Top - gap - h, w, h),
-                new RectangleF(cx - Theme.P(20) - w, around.Top - gap - h, w, h)
+                new Rectangle(f.Right + gap, f.Top - off, w, h), new Rectangle(f.Left - gap - w, f.Top - off, w, h),
+                new Rectangle(f.Right + gap, f.Bottom + off - h, w, h), new Rectangle(f.Left - gap - w, f.Bottom + off - h, w, h),
+                new Rectangle(f.Left + off, f.Bottom + gap, w, h), new Rectangle(f.Right - off - w, f.Bottom + gap, w, h),
+                new Rectangle(f.Left + off, f.Top - gap - h, w, h), new Rectangle(f.Right - off - w, f.Top - gap - h, w, h)
             };
-            RectangleF room = RectangleF.Inflate(screen, -Theme.P(10), -Theme.P(10));
-            foreach (RectangleF s in spots) if (room.Contains(s) && !s.IntersectsWith(avoid)) return s;
-            return RectangleF.Empty; // the circle alone still answers the question
+            Rectangle room = Rectangle.Inflate(screen, -Theme.P(10), -Theme.P(10));
+            foreach (Rectangle s in spots) if (room.Contains(s) && !s.IntersectsWith(avoid)) return s;
+            return Rectangle.Empty; // the frame alone still answers the question
         }
 
-        static PointF[] Arrow(RectangleF from, RectangleF around, PointF[] loop)
+        /* From a corner of the frame, diagonal first, then straight into the tag. */
+        PointF[] Lead()
         {
-            float cx = around.X + around.Width / 2, cy = around.Y + around.Height / 2, m = Theme.P(5);
-            PointF start = new PointF(from.X > cx ? from.Left - m : from.Right + m, from.Y + from.Height / 2);
-            if (from.Bottom < around.Top || from.Top > around.Bottom) // above or below: leave from the near edge
-                if (from.Left < around.Right && from.Right > around.Left) start = new PointF(from.X + from.Width / 2, from.Y > cy ? from.Top - m : from.Bottom + m);
-            PointF end = loop[0];
-            double best = double.MaxValue;
-            foreach (PointF p in loop)
+            bool right = tag.Left >= frame.Right, left = tag.Right <= frame.Left;
+            float ty = tag.Y + tag.Height / 2f;
+            bool above = ty < frame.Y + frame.Height / 2f;
+            if (right || left)
             {
-                double d = (p.X - start.X) * (p.X - start.X) + (p.Y - start.Y) * (p.Y - start.Y);
-                if (d < best) { best = d; end = p; }
+                PointF from = new PointF(right ? frame.Right : frame.Left, above ? frame.Top : frame.Bottom);
+                float end = right ? tag.Left : tag.Right, dir = right ? 1 : -1;
+                return new PointF[] { from, new PointF(from.X + dir * Math.Min(Math.Abs(end - from.X), Math.Abs(ty - from.Y)), ty), new PointF(end, ty) };
             }
-            float dx = end.X - start.X, dy = end.Y - start.Y, len = Math.Max(1, (float)Math.Sqrt(dx * dx + dy * dy)), stop = Theme.P(9);
-            end = new PointF(end.X - dx / len * stop, end.Y - dy / len * stop);
-            float bow = len * 0.2f * (dx * (cy - start.Y) > 0 ? -1 : 1);
-            PointF mid = new PointF((start.X + end.X) / 2 - dy / len * bow, (start.Y + end.Y) / 2 + dx / len * bow);
-            PointF[] pts = new PointF[25];
-            for (int i = 0; i < pts.Length; i++)
-            {
-                float u = i / (float)(pts.Length - 1), v = 1 - u;
-                pts[i] = new PointF(v * v * start.X + 2 * v * u * mid.X + u * u * end.X, v * v * start.Y + 2 * v * u * mid.Y + u * u * end.Y);
-            }
-            return pts;
+            bool nearLeft = Math.Abs(tag.Left - frame.Left) < Math.Abs(tag.Right - frame.Right);
+            PointF corner = new PointF(nearLeft ? frame.Left : frame.Right, above ? frame.Top : frame.Bottom);
+            float edge = above ? tag.Bottom : tag.Top, x = nearLeft ? tag.Left + Theme.P(14) : tag.Right - Theme.P(14);
+            float drop = Math.Min(Math.Abs(edge - corner.Y), Math.Abs(x - corner.X)) * (above ? -1 : 1);
+            return new PointF[] { corner, new PointF(x, corner.Y + drop), new PointF(x, edge) };
         }
+
+        static Font tagFont;
+        static Font TagFont { get { return tagFont ?? (tagFont = Theme.Font(10f, FontStyle.Bold)); } }
 
         /* --------------------------- drawing --------------------------- */
 
-        static double Part(double t, double from, double to) { return Motion.OutCubic(Math.Max(0, Math.Min(1, (t - from) / (to - from)))); }
+        static double Part(double t, double from, double to) { double u = 1 - Math.Max(0, Math.Min(1, (t - from) / (to - from))); return 1 - u * u * u * u; }
 
         void Render() { Present(area, opacity, PaintFrame); }
 
         void PaintFrame(Graphics g)
         {
             g.TranslateTransform(-area.X, -area.Y);
-            double circle = Part(t, 0, 0.6), paper = Part(t, 0.45, 0.75), line = Part(t, 0.68, 1);
-            PointF[] head = line >= 0.999 && arrow.Length > 1 ? Head() : null;
-            // Black ink with a paper rim, or the reverse over dark windows, so the stroke stays solid on both.
-            for (int pass = 0; pass < 2; pass++)
+            double seen = Math.Min(1, t * 7), locked = Part(t, 0, 0.5), line = Part(t, 0.42, 0.68), open = Part(t, 0.6, 0.8);
+            Color accent = Theme.A(Theme.T.Accent, seen), rim = Theme.A(Theme.T.Canvas, seen * 0.9);
+            int off = (int)Math.Round((1 - locked) * Theme.P(46)), w = Theme.P(2), edge = Theme.P(2);
+
+            Ring(g, 1 - Part(t, 0.3, 0.62), locked);
+            Rectangle b = Rectangle.Inflate(frame, off, off);
+            int leg = Math.Max(Theme.P(8), Math.Min(Theme.P(18), Math.Min(frame.Width, frame.Height) / 3));
+            // A dark rim under every accent line keeps it readable on white windows.
+            Theme.Brackets(g, rim, Rectangle.Inflate(b, edge, edge), leg + 2 * edge, w + 2 * edge);
+            Theme.Brackets(g, accent, b, leg, w);
+
+            if (line > 0 && lead.Length > 1)
             {
-                Color c = (pass == 0) != onDark ? Theme.PaperInk : Theme.Bg;
-                float rim = pass == 0 ? Theme.P(4) : 0;
-                Stroke(g, loop, circle, c, Theme.P(5), rim);
-                Stroke(g, arrow, line, c, Theme.P(4), rim);
-                if (head != null) using (Pen p = RoundPen(c, Theme.P(4) + rim)) g.DrawLines(p, head);
+                PointF[] part = Cut(lead, line);
+                using (Pen under = new Pen(rim, Theme.P(5.5f))) using (Pen over = new Pen(accent, Theme.P(1.5f))) { g.DrawLines(under, part); g.DrawLines(over, part); }
+                int d = Theme.P(6);
+                Theme.Fill(g, rim, lead[0].X - d / 2f - edge, lead[0].Y - d / 2f - edge, d + 2 * edge, d + 2 * edge);
+                Theme.Fill(g, accent, lead[0].X - d / 2f, lead[0].Y - d / 2f, d, d);
             }
-            if (!title.IsEmpty && paper > 0) PaintTitle(g, paper);
+            if (open > 0 && !tag.IsEmpty) PaintTag(g, open);
         }
 
-        static Pen RoundPen(Color c, float w)
+        void PaintTag(Graphics g, double open)
         {
-            Pen p = new Pen(c, w);
-            p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
-            return p;
-        }
-
-        /* Pressure: lands light, leans in, lifts off thin. */
-        static void Stroke(Graphics g, PointF[] pts, double p, Color c, float w, float rim)
-        {
-            if (p <= 0 || pts.Length < 2) return;
-            int n = Math.Max(1, (int)Math.Round((pts.Length - 1) * p));
-            using (Pen pen = RoundPen(c, w))
-                for (int i = 0; i < n; i++)
-                {
-                    double u = i / (double)(pts.Length - 1);
-                    pen.Width = w * (float)(0.45 + 0.65 * Math.Pow(Math.Sin(Math.PI * Math.Min(1, 0.08 + u * 0.9)), 0.7)) + rim;
-                    g.DrawLine(pen, pts[i], pts[i + 1]);
-                }
-        }
-
-        PointF[] Head()
-        {
-            PointF tip = arrow[arrow.Length - 1], back = arrow[arrow.Length - 5];
-            double ang = Math.Atan2(back.Y - tip.Y, back.X - tip.X), open = 32 * Math.PI / 180;
-            float r = Theme.P(12);
-            return new PointF[] {
-                new PointF(tip.X + r * (float)Math.Cos(ang - open), tip.Y + r * (float)Math.Sin(ang - open)), tip,
-                new PointF(tip.X + r * (float)Math.Cos(ang + open), tip.Y + r * (float)Math.Sin(ang + open)) };
-        }
-
-        void PaintTitle(Graphics g, double p)
-        {
-            Random rnd = new Random(label.Length * 31 + 7);
-            const int Lanes = 11;
-            float h = title.Height / Lanes, front = title.X + title.Width * (float)p;
-            using (SolidBrush paper = new SolidBrush(Theme.PaperInk))
-            using (SolidBrush shade = new SolidBrush(Color.FromArgb(46, 0, 0, 0)))
-            {
-                RectangleF[] bars = new RectangleF[Lanes];
-                for (int i = 0; i < Lanes; i++)
-                {
-                    float edge = Math.Abs(2f * i / (Lanes - 1) - 1), l = title.X + (float)rnd.NextDouble() * Theme.P(5) + edge * edge * Theme.P(3);
-                    float r = Math.Min(front, title.Right - (float)rnd.NextDouble() * Theme.P(9) - edge * edge * Theme.P(4));
-                    bars[i] = new RectangleF(l, title.Y + i * h, Math.Max(0, r - l), h + 0.8f);
-                }
-                foreach (RectangleF b in bars) if (b.Width > 0) g.FillRectangle(shade, b.X, b.Y + Theme.P(3), b.Width, b.Height);
-                foreach (RectangleF b in bars) if (b.Width > 0) g.FillRectangle(paper, b);
-            }
+            Region keep = g.Clip;
+            int w = (int)Math.Round(tag.Width * open);
+            g.SetClip(new Rectangle(tag.Right <= frame.Left ? tag.Right - w : tag.X, tag.Y, w, tag.Height), CombineMode.Intersect);
+            Theme.Fill(g, Theme.T.Surface, tag.X, tag.Y, tag.Width, tag.Height);
+            Theme.Outline(g, Theme.T.Accent, tag, Theme.Px);
             g.TextRenderingHint = TextRenderingHint.AntiAlias;
-            using (SolidBrush ink = new SolidBrush(Theme.Bg))
-            {
-                Region keep = g.Clip;
-                g.SetClip(new RectangleF(title.X, title.Y, Math.Max(0, front - title.X), title.Height), CombineMode.Intersect);
-                SizeF m = g.MeasureString(label, TitleFont, PointF.Empty, InkLayout.Format);
-                g.DrawString(label, TitleFont, ink, title.X + (title.Width - m.Width) / 2, title.Y + (title.Height - m.Height) / 2, InkLayout.Format);
-                g.Clip = keep;
-                keep.Dispose();
-            }
+            AnswerLayout.Print(g, label, TagFont, Theme.T.Fg, tag.X + Theme.P(12), tag.Y + (tag.Height - TagFont.GetHeight(g)) / 2f, (t - 0.68) / 0.3);
+            using (SolidBrush b = new SolidBrush(Theme.T.Accent))
+                g.DrawString(sure, Theme.Label, b, tag.Right - Theme.P(12) - AnswerLayout.Measure(sure, Theme.Label), tag.Y + (tag.Height - Theme.Label.GetHeight(g)) / 2f, AnswerLayout.Format);
+            g.Clip = keep;
+            keep.Dispose();
         }
+
+        /* The scope that tightens around the target and disappears once it has locked. */
+        void Ring(Graphics g, double alpha, double locked)
+        {
+            float cx = frame.X + frame.Width / 2f, cy = frame.Y + frame.Height / 2f;
+            float r = (float)Math.Sqrt(frame.Width * frame.Width + frame.Height * frame.Height) / 2 + Theme.P(8) + (float)(1 - locked) * Theme.P(30);
+            if (alpha <= 0.02 || r > Math.Min(frame.Width, frame.Height) / 2f + Theme.P(60)) return;
+            using (Pen under = new Pen(Theme.A(Theme.T.Canvas, alpha * 0.6), Theme.P(4)))
+            using (Pen over = new Pen(Theme.A(Theme.T.Accent, alpha), Theme.P(1.25f)))
+                foreach (Pen p in new Pen[] { under, over })
+                {
+                    if (Theme.T.Key == "elite") { g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, -44, 88); g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, 136, 88); }
+                    else for (int q = 0; q < 4; q++) g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, q * 90 + 16 + (float)(1 - locked) * 60, 58);
+                }
+        }
+
+        static PointF[] Cut(PointF[] p, double u)
+        {
+            double all = 0;
+            for (int i = 1; i < p.Length; i++) all += Dist(p[i - 1], p[i]);
+            double left = all * u;
+            List<PointF> r = new List<PointF> { p[0] };
+            for (int i = 1; i < p.Length; i++)
+            {
+                double d = Dist(p[i - 1], p[i]);
+                if (d < 0.01) continue;
+                float k = (float)Math.Min(1, left / d);
+                r.Add(new PointF(p[i - 1].X + (p[i].X - p[i - 1].X) * k, p[i - 1].Y + (p[i].Y - p[i - 1].Y) * k));
+                left -= d;
+                if (left <= 0) break;
+            }
+            if (r.Count == 1) r.Add(p[0]);
+            return r.ToArray();
+        }
+
+        static double Dist(PointF a, PointF b) { return Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)); }
     }
 }

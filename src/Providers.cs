@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Inky
+namespace Vizor
 {
     /* What is remembered per provider, so switching back needs no retyping. */
     public class ProviderSettings

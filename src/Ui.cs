@@ -14,115 +14,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 
-namespace Inky
+namespace Vizor
 {
-    /* Monochrome system: ink, a five-step grey ramp, and paper. No hues anywhere —
-       state is carried by shape (filled vs outlined, solid vs breathing) and by words. */
-    public static class Theme
-    {
-        public static float S = 1f;
-        public static readonly Color Bg = Color.FromArgb(10, 10, 10);          // ink: window surface
-        public static readonly Color BgSoft = Color.FromArgb(20, 20, 20);      // raised: fields, keycaps, options
-        public static readonly Color Hover = Color.FromArgb(28, 28, 28);       // hover wash
-        public static readonly Color Press = Color.FromArgb(36, 36, 36);       // pressed wash
-        public static readonly Color Line = Color.FromArgb(38, 38, 38);        // hairline divider
-        public static readonly Color LineStrong = Color.FromArgb(62, 62, 62);  // control outline
-        public static readonly Color TextCol = Color.FromArgb(245, 245, 245);  // headline / emphasis
-        public static readonly Color TextBody = Color.FromArgb(222, 222, 222); // answer body
-        public static readonly Color TextSoft = Color.FromArgb(198, 198, 198); // secondary controls
-        public static readonly Color Muted = Color.FromArgb(160, 160, 160);    // labels
-        public static readonly Color Dim = Color.FromArgb(138, 138, 138);      // meta (5.7:1 on ink)
-        public static readonly Color Paper = Color.FromArgb(245, 245, 245);    // inverted fill: primary, active
-
-        public static readonly Color PaperInk = Color.FromArgb(252, 252, 252); // the brush stroke answers are written on
-        public static readonly Color PaperTint = Color.FromArgb(232, 232, 232); // code on paper
-        public static readonly Color InkSoft = Color.FromArgb(92, 92, 92);     // secondary ink on paper (6.6:1)
-
-        static Font footFont;
-        public static Font FootFont { get { if (footFont == null) footFont = Font(9f, FontStyle.Regular); return footFont; } }
-
-        static string ui, display, mono;
-        public static string UiFamily { get { if (ui == null) ui = Pick("Segoe UI Variable Text", "Segoe UI"); return ui; } }
-        public static string DisplayFamily { get { if (display == null) display = Pick("Segoe UI Variable Display", "Segoe UI"); return display; } }
-        public static string MonoFamily { get { if (mono == null) mono = Pick("Cascadia Mono", "Consolas"); return mono; } }
-
-        static string Pick(params string[] names)
-        {
-            foreach (string n in names)
-            {
-                try
-                {
-                    using (Font f = new Font(n, 9f))
-                        if (string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)) return n;
-                }
-                catch { }
-            }
-            return "Segoe UI";
-        }
-
-        public static int P(float v) { return (int)Math.Round(v * S); }
-        public static Font Font(float size, FontStyle style) { return new Font(UiFamily, size, style); }
-        public static Font Display(float size, FontStyle style) { return new Font(DisplayFamily, size, style); }
-        public static Font Mono(float size) { return new Font(MonoFamily, size, FontStyle.Regular); }
-
-        public static Color Mix(Color a, Color b, double t)
-        {
-            if (t <= 0) return a;
-            if (t >= 1) return b;
-            return Color.FromArgb(
-                (int)Math.Round(a.A + (b.A - a.A) * t),
-                (int)Math.Round(a.R + (b.R - a.R) * t),
-                (int)Math.Round(a.G + (b.G - a.G) * t),
-                (int)Math.Round(a.B + (b.B - a.B) * t));
-        }
-
-        public static GraphicsPath RoundRect(RectangleF r, float radius)
-        {
-            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            GraphicsPath p = new GraphicsPath();
-            if (d <= 0) { p.AddRectangle(r); return p; }
-            p.AddArc(r.X, r.Y, d, d, 180, 90);
-            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
-        }
-
-        /* A tilted ink drop. Geometry mirrors scripts/generate_icon.py: the tip leans right,
-           as if it just left the brush. r is the bounding box. */
-        public static GraphicsPath DropPath(RectangleF r)
-        {
-            Func<float, float, PointF> P2 = delegate(float x, float y) { return new PointF(r.X + x * r.Width, r.Y + y * r.Height); };
-            GraphicsPath p = new GraphicsPath();
-            p.AddBezier(P2(0.66f, 0f), P2(0.70f, 0.24f), P2(1f, 0.40f), P2(1f, 0.66f));
-            p.AddBezier(P2(1f, 0.66f), P2(1f, 0.86f), P2(0.78f, 1f), P2(0.50f, 1f));
-            p.AddBezier(P2(0.50f, 1f), P2(0.22f, 1f), P2(0f, 0.86f), P2(0f, 0.65f));
-            p.AddBezier(P2(0f, 0.65f), P2(0f, 0.40f), P2(0.52f, 0.34f), P2(0.66f, 0f));
-            p.CloseFigure();
-            return p;
-        }
-
-        static readonly float[,] MarkStroke = { {0.04f, 0.25f}, {0.88f, 0.15f}, {0.97f, 0.2f}, {0.87f, 0.32f}, {1.0f, 0.4f}, {0.9f, 0.51f}, {0.98f, 0.62f}, {0.83f, 0.71f}, {0.91f, 0.81f}, {0.09f, 0.88f}, {0.02f, 0.76f}, {0.06f, 0.61f}, {0.0f, 0.46f}, {0.07f, 0.35f} };
-
-        /* The mark: an ink drop on a white brush stroke, the way answers are written. */
-        public static void DrawMark(Graphics g, RectangleF r)
-        {
-            SmoothingMode prev = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            PointF[] stroke = new PointF[MarkStroke.GetLength(0)];
-            for (int i = 0; i < stroke.Length; i++) stroke[i] = new PointF(r.X + MarkStroke[i, 0] * r.Width, r.Y + MarkStroke[i, 1] * r.Height);
-            using (SolidBrush paper = new SolidBrush(Paper))
-            using (SolidBrush ink = new SolidBrush(Bg))
-            using (GraphicsPath drop = DropPath(new RectangleF(r.X + 0.31f * r.Width, r.Y + 0.25f * r.Height, 0.34f * r.Width, 0.50f * r.Height)))
-            {
-                g.FillPolygon(paper, stroke);
-                g.FillPath(ink, drop);
-            }
-            g.SmoothingMode = prev;
-        }
-    }
-
     /* Time-based motion engine. One UI-thread timer drives every tween and loop;
        values come from a Stopwatch, so a late frame never slows an animation down.
        While tweens run, the system timer resolution is raised to 1 ms (~100 fps). */
@@ -155,7 +48,7 @@ namespace Inky
         public static double NowMs { get { return clock.Elapsed.TotalMilliseconds; } }
 
         public static bool Off;          // user setting; Windows' own switch is respected too
-        public static double Pace = 1;   // ink speed
+        public static double Pace = 1;   // 1 = normal
 
         public static bool Reduced
         {
@@ -299,7 +192,7 @@ namespace Inky
         }
     }
 
-    /* Outlined pill button; Primary inverts to paper with ink text. Left-aligned
+    /* Outlined button; Primary fills with the accent. Left-aligned
        variant (with optional index) is used for clarification options. */
     public class SoftButton : HoverControl
     {
@@ -323,7 +216,7 @@ namespace Inky
             Color fill, border, text;
             if (Primary)
             {
-                fill = Theme.Mix(Theme.Paper, Color.FromArgb(205, 205, 205), hoverT * 0.6 + pressT * 0.4);
+                fill = Theme.Mix(Theme.T.Accent, Theme.T.Fg, hoverT * 0.35 + pressT * 0.25);
                 border = fill;
                 text = Theme.Bg;
             }
@@ -441,7 +334,7 @@ namespace Inky
         }
     }
 
-    /* Sliding switch: knob glides with exponential ease-out; track inverts to paper when on. */
+    /* Sliding switch: knob glides with exponential ease-out; track lights up when on. */
     public class ToggleControl : HoverControl
     {
         bool isChecked;
@@ -484,8 +377,8 @@ namespace Inky
             g.Clear(Theme.Bg);
             float tw = Theme.P(28), th = Theme.P(16);
             RectangleF track = new RectangleF(0.5f, (Height - th) / 2f, tw, th);
-            Color fill = Theme.Mix(Theme.Mix(Theme.BgSoft, Theme.Hover, hoverT), Theme.Paper, onT);
-            Color border = Theme.Mix(Theme.Mix(Theme.LineStrong, Theme.Muted, hoverT * 0.5), Theme.Paper, onT);
+            Color fill = Theme.Mix(Theme.Mix(Theme.BgSoft, Theme.Hover, hoverT), Theme.T.Accent, onT);
+            Color border = Theme.Mix(Theme.Mix(Theme.LineStrong, Theme.Muted, hoverT * 0.5), Theme.T.Accent, onT);
             using (GraphicsPath path = Theme.RoundRect(track, th / 2f))
             using (SolidBrush b = new SolidBrush(fill))
             using (Pen pen = new Pen(border, 1f))
@@ -495,36 +388,78 @@ namespace Inky
             }
             float kd = th - Theme.P(6);
             float kx = track.X + Theme.P(3) + (float)((tw - kd - Theme.P(6)) * onT);
-            using (SolidBrush kb = new SolidBrush(Theme.Mix(Theme.Muted, Theme.Bg, onT)))
-                g.FillEllipse(kb, kx, track.Y + Theme.P(3), kd, kd);
+            Theme.Fill(g, Theme.Mix(Theme.Muted, Theme.Bg, onT), (int)Math.Round(kx), (int)track.Y + Theme.P(3), kd, kd);
             Rectangle textRect = new Rectangle(Theme.P(28 + 9), 0, Width - Theme.P(28 + 9), Height);
             TextRenderer.DrawText(g, Caption, Font, textRect, Theme.Mix(Theme.TextSoft, Theme.TextCol, hoverT), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
     }
 
+    /* One earlier question. The focused row opens in place to show how its answer began. */
     public class HistoryItem : HoverControl
     {
-        public string Title = "";
-        public string Meta = "";
+        public string Title = "", Meta = "", Preview = "";
+        public double H, Att;       // eased by the list, see PaletteForm.GlideHome
+
+        public static PointF LensAt; // in the list's coordinates
+        public static double LensOn;
+
+        public static int Base { get { return Theme.P(42); } }
+        public static int Spare { get { return Theme.P(42); } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
+            Skin s = Theme.T;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Bg);
-            if (hoverT > 0.001 || pressT > 0.001)
+            using (GraphicsPath p = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), Theme.P(4)))
+            using (SolidBrush b = new SolidBrush(Theme.Mix(s.Muted, s.Focus, Att)))
+            using (Pen edge = new Pen(Theme.Mix(s.Border, s.Accent, Att * 0.75)))
             {
-                using (GraphicsPath p = Theme.RoundRect(new RectangleF(0, 0, Width, Height), Theme.P(9)))
-                using (SolidBrush b = new SolidBrush(Theme.Mix(Theme.Mix(Theme.Bg, Theme.Hover, hoverT), Theme.Press, pressT))) g.FillPath(b, p);
+                g.FillPath(b, p);
+                g.DrawPath(edge, p);
             }
-            int shift = (int)Math.Round(Theme.P(3) * hoverT);
-            Rectangle titleRect = new Rectangle(Theme.P(10) + shift, Theme.P(5), Width - Theme.P(20) - shift, Theme.P(19));
-            Rectangle metaRect = new Rectangle(Theme.P(10) + shift, Theme.P(22), Width - Theme.P(20) - shift, Theme.P(15));
-            using (Font tf = Theme.Font(9f, FontStyle.Regular))
-            using (Font mf = Theme.Font(7.75f, FontStyle.Regular))
+            Theme.Lens(g, new PointF(LensAt.X - Left, LensAt.Y - Top), LensOn); // over the row, under the words
+            Theme.Fill(g, Theme.A(s.Accent, Att), 0, 0, Width, Theme.P(2));
+            const TextFormatFlags One = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            int x = Theme.P(12), metaW = TextRenderer.MeasureText(Meta, Theme.Label).Width + Theme.P(4);
+            TextRenderer.DrawText(g, Meta, Theme.Label, new Rectangle(Width - x - metaW, Theme.P(2), metaW, Base - Theme.P(2)), s.Fg3, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, Title, TitleFont, new Rectangle(x, Theme.P(2), Width - 2 * x - metaW - Theme.P(8), Base - Theme.P(2)), Theme.Mix(s.Fg2, s.Fg, Att), One);
+            if (Height > Base + Theme.P(8))
+                TextRenderer.DrawText(g, Preview, Theme.FootFont, new Rectangle(x, Base - Theme.P(4), Width - 2 * x, Spare - Theme.P(6)), Theme.Mix(s.Focus, s.Fg2, (Height - Base) / (double)Spare), TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        static Font titleFont;
+        static Font TitleFont { get { return titleFont ?? (titleFont = Theme.Font(9.5f, FontStyle.Regular)); } }
+    }
+
+    /* How much of the plan is gone, one meter per limit. */
+    public class UsageControl : Control
+    {
+        public int[] Percent;
+        public string[] Names;
+
+        public UsageControl()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            TabStop = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Theme.Bg);
+            if (Percent == null) return;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            int cell = Width / Percent.Length;
+            float y = (Height - Theme.Label.GetHeight(g)) / 2f;
+            for (int i = 0; i < Percent.Length; i++)
             {
-                TextRenderer.DrawText(g, Title, tf, titleRect, Theme.Mix(Theme.TextBody, Theme.TextCol, hoverT), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, Meta, mf, metaRect, Theme.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                float x = Theme.Track(g, Names[i], Theme.Label, Theme.T.Fg3, i * cell, y) + Theme.P(8);
+                string v = Percent[i] + "%";
+                int w = (int)((i + 1) * cell - Theme.P(20) - AnswerLayout.Measure("100%", Theme.Label) - x);
+                Theme.Meter(g, new Rectangle((int)x, Height / 2 - Theme.P(5), w, Theme.P(10)), Percent[i] / 100.0);
+                using (SolidBrush b = new SolidBrush(Theme.T.Fg2)) g.DrawString(v, Theme.Label, b, x + w + Theme.P(7), y, AnswerLayout.Format);
             }
         }
     }
@@ -570,7 +505,7 @@ namespace Inky
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             using (GraphicsPath path = Theme.RoundRect(r, Theme.P(7)))
             using (SolidBrush b = new SolidBrush(Theme.BgSoft))
-            using (Pen pen = new Pen(Theme.Mix(Theme.Line, Theme.Muted, focusT), 1f))
+            using (Pen pen = new Pen(Theme.Mix(Theme.Line, Theme.T.Accent, focusT), 1f))
             {
                 g.FillPath(b, path);
                 g.DrawPath(pen, path);

@@ -8,10 +8,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Timer = System.Windows.Forms.Timer;
 
-namespace Inky
+namespace Vizor
 {
     /* From question to written answer. The palette only takes the question; everything
-       after submit happens on the ink window in the corner. */
+       after submit happens in the answer window in the corner. */
     public partial class PaletteForm
     {
         class Ask
@@ -28,7 +28,7 @@ namespace Inky
 
         Ask current;
         ScreenShot shot;                     // attached to the next question
-        readonly InkWindow ink = new InkWindow();
+        readonly AnswerWindow answer = new AnswerWindow();
         readonly PointWindow pointer = new PointWindow();
 
         /* --------------------------- asking --------------------------- */
@@ -48,17 +48,17 @@ namespace Inky
             Ask a = new Ask { Query = query, Cfg = with.Clone(), Shot = withShot, Area = Screen.FromPoint(Visible ? new Point(Left + Width / 2, Top + 8) : Cursor.Position).WorkingArea };
             a.Status = withShot != null ? Lang.T("Looking at your screen") : Lang.T("Thinking");
             current = a;
-            Point from = Visible ? PointToScreen(new Point((int)(MarkRect().X + MarkRect().Width / 2), (int)(MarkRect().Y + MarkRect().Height / 2))) : InkWindow.Landing(a.Area);
+            Rectangle from = Bounds;
             input.Text = "";
             shot = null;
             bool fly = Visible;
-            if (Visible) HidePalette(false);
-            ink.Dismiss(true);
+            if (Visible) HidePalette(true);
+            answer.Dismiss(true);
             pointer.Dismiss(true);
-            // The request leaves now; the drop only covers time we would be waiting anyway.
+            // The request leaves now; the flight only covers time we would be waiting anyway.
             Run(a);
-            Action land = delegate { if (current != a) return; a.Landed = true; ink.Begin(a.Area, a.Status); Sync(a); };
-            if (fly) DropFlight.Launch(from, InkWindow.Landing(a.Area), land); else land();
+            Action land = delegate { if (current != a) return; a.Landed = true; answer.Begin(a.Area, a.Status); Sync(a); };
+            if (fly) PanelFlight.Launch(from, AnswerWindow.Landing(a.Area), land); else land();
         }
 
         void CancelAsk()
@@ -138,7 +138,7 @@ namespace Inky
                     Log("jev focus visible=" + f.Visible.ToString("0.00") + " conf=" + f.Confidence.ToString("0.00") + " ms=" + f.Ms + " crop=" + (r.IsEmpty ? "none" : r.Width + "x" + r.Height));
                     if (r.IsEmpty || ct.IsCancellationRequested) return null;
                     a.Status = Lang.T("Reading the details");
-                    if (a.Landed && current == a) ink.SetStatus(a.Status);
+                    if (a.Landed && current == a) answer.SetStatus(a.Status);
                     return a.Shot.Crop(r);
                 }
             }
@@ -166,23 +166,23 @@ namespace Inky
                 Log("point found=" + p.Found + " sure=" + p.Sure + " usable=" + p.Usable + " ms=" + sw.ElapsedMilliseconds);
                 if (!p.Usable) return;
                 while (!a.Landed && !ct.IsCancellationRequested) await Task.Delay(40);
-                if (ct.IsCancellationRequested || current != a || !ink.Active) return;
+                if (ct.IsCancellationRequested || current != a || !answer.Active) return;
 
                 Size size = a.Shot.Size;
                 Rectangle inShot = Rectangle.Round(new RectangleF(p.Box.X * size.Width, p.Box.Y * size.Height, p.Box.Width * size.Width, p.Box.Height * size.Height));
                 Rectangle target = inShot;
                 target.Offset(a.Shot.Screen.Location);
-                Rectangle clear = Rectangle.Inflate(target, Theme.P(30), Theme.P(30)), avoid = ink.Reach;
+                Rectangle clear = Rectangle.Inflate(target, Theme.P(30), Theme.P(30)), avoid = answer.Reach;
                 if (avoid.IntersectsWith(clear))
                 {
-                    avoid = ink.ReachOnOtherSide(a.Area);
+                    avoid = answer.ReachOnOtherSide(a.Area);
                     if (avoid.IntersectsWith(clear)) { Log("point skipped: under the answer"); return; }
-                    ink.MoveTo(avoid.X);
+                    answer.MoveTo(avoid.X);
                     await Task.Delay(340); // glide, then let the compositor uncover the target
-                    if (ct.IsCancellationRequested || current != a || !ink.Active) return;
+                    if (ct.IsCancellationRequested || current != a || !answer.Active) return;
                 }
                 if (!Demo && !a.Shot.StillShows(inShot)) { Log("point skipped: screen changed"); return; }
-                pointer.Point(target, p.Label, a.Shot.Screen, avoid, a.Shot.At, delegate { return ink.Active && (Demo || a.Shot.StillShows(inShot)); }, (Action)CloseInk);
+                pointer.Point(target, p.Label, p.Sure, a.Shot.Screen, avoid, delegate { return answer.Active && (Demo || a.Shot.StillShows(inShot)); }, (Action)CloseInk);
             }
             catch (Exception ex) { if (!ct.IsCancellationRequested) Log("point failed: " + ex.GetType().Name); }
         }
@@ -219,8 +219,8 @@ namespace Inky
             if (current != a || !a.Landed) return;
             if (!a.Done)
             {
-                ink.SetText(a.Text.ToString());
-                if (ink.Active && !stopShown) { stopShown = true; ink.SetActions(Lang.T("Stop"), (Action)StopAsk); }
+                answer.SetText(a.Text.ToString());
+                if (answer.Active && !stopShown) { stopShown = true; answer.SetActions(Lang.T("Stop"), (Action)StopAsk); }
                 return;
             }
             stopShown = false;
@@ -230,8 +230,8 @@ namespace Inky
                 AppConfig go = a.Cfg.For(Providers.Go);
                 bool goReady = a.Cfg.provider != Providers.Go && ConfigStore.HasKey(go);
                 string got = a.Text.Length > 0 ? a.Text + "\n\n" : "";
-                ink.Finish(got + Lang.T("**Could not answer**\n") + a.Error, "");
-                ink.SetActions(Lang.T("Try again"), (Action)delegate { StartAsk(a.Query, a.Shot, a.Cfg); },
+                answer.Finish(got + Lang.T("**Could not answer**\n") + a.Error, "", true);
+                answer.SetActions(Lang.T("Try again"), (Action)delegate { StartAsk(a.Query, a.Shot, a.Cfg); },
                     goReady ? Lang.T("Use OpenCode Go") : Lang.T("Settings"), (Action)delegate { if (goReady) StartAsk(a.Query, a.Shot, go); else { ShowPalette(); OpenSettings(); } },
                     Lang.T("Close"), (Action)CloseInk);
                 return;
@@ -243,11 +243,11 @@ namespace Inky
 
         void ShowDone(string text, string meta, ScreenShot withShot)
         {
-            ink.Finish(text, meta);
-            ink.SetActions(Lang.T("Copy"), (Action)delegate { CopyAnswer(text); },
+            answer.Finish(text, meta);
+            answer.SetActions(Lang.T("Copy"), (Action)delegate { CopyAnswer(text); },
                 Lang.T("Follow up"), (Action)delegate { AttachShot(withShot); ShowPalette(); },
                 Lang.T("Close"), (Action)CloseInk);
-            ink.LeaveAfter(cfg.answerSeconds);
+            answer.LeaveAfter(cfg.answerSeconds);
         }
 
         void StopAsk()
@@ -255,7 +255,7 @@ namespace Inky
             Ask a = current;
             stopShown = false;
             CancelAsk();
-            if (a == null || a.Text.Length == 0) { ink.Dismiss(false); return; }
+            if (a == null || a.Text.Length == 0) { answer.Dismiss(false); return; }
             ShowDone(a.Text.ToString(), Lang.T("stopped"), a.Shot);
         }
 
@@ -263,7 +263,7 @@ namespace Inky
         {
             stopShown = false;
             CancelAsk();
-            ink.Dismiss(false);
+            answer.Dismiss(false);
             pointer.Dismiss(false);
         }
 
@@ -271,10 +271,10 @@ namespace Inky
         {
             bool ok = true;
             try { Clipboard.SetText(text); } catch { ok = false; }
-            ink.Relabel(0, ok ? Lang.T("Copied") : Lang.T("Copy failed"));
+            answer.Relabel(0, ok ? Lang.T("Copied") : Lang.T("Copy failed"));
             Timer t = new Timer();
             t.Interval = 1300;
-            t.Tick += delegate { t.Stop(); t.Dispose(); if (!ink.IsDisposed) ink.Relabel(0, Lang.T("Copy")); };
+            t.Tick += delegate { t.Stop(); t.Dispose(); if (!answer.IsDisposed) answer.Relabel(0, Lang.T("Copy")); };
             t.Start();
         }
 
@@ -284,7 +284,7 @@ namespace Inky
             pointer.Dismiss(true);
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             HidePalette(false);
-            ink.Begin(wa, "");
+            answer.Begin(wa, "");
             ShowDone(h.answer ?? "", RelativeTime(h.ts), null);
         }
 
@@ -302,10 +302,10 @@ namespace Inky
         /* Captures first, then waits for a question. Nothing is sent until Enter. */
         async void AskAboutScreen()
         {
-            bool wasUp = Visible || ink.Visible || pointer.Visible;
+            bool wasUp = Visible || answer.Visible || pointer.Visible;
             CancelAsk();
             stopShown = false;
-            ink.Dismiss(true);
+            answer.Dismiss(true);
             pointer.Dismiss(true);
             if (Visible) HidePalette(true);
             settingsOpen = false;
@@ -314,9 +314,9 @@ namespace Inky
             catch (Exception ex)
             {
                 Log("capture failed: " + ex.GetType().Name);
-                ink.Begin(Screen.FromPoint(Cursor.Position).WorkingArea, "");
-                ink.Finish(Lang.T("**Could not capture the screen**\nTry again. Protected apps sometimes block screenshots."), "");
-                ink.SetActions(Lang.T("Try again"), (Action)AskAboutScreen, Lang.T("Close"), (Action)CloseInk);
+                answer.Begin(Screen.FromPoint(Cursor.Position).WorkingArea, "");
+                answer.Finish(Lang.T("**Could not capture the screen**\nTry again. Protected apps sometimes block screenshots."), "", true);
+                answer.SetActions(Lang.T("Try again"), (Action)AskAboutScreen, Lang.T("Close"), (Action)CloseInk);
                 return;
             }
             ShowPalette();

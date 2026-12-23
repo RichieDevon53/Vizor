@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Inky
+namespace Vizor
 {
     /* Interface language. The code is written in English; other languages are lookup tables,
        and a missing entry simply falls back to English. */
@@ -33,9 +33,13 @@ namespace Inky
             { "Answer text size", "Ukuran teks jawaban" },
             { "Animation", "Animasi" },
             { "Language", "Bahasa" },
+            { "Theme", "Tema" },
+            { "5 h used", "5 jam" },
+            { "Week", "Minggu" },
+            { "Month", "Bulan" },
             { "The model stopped partway through. Try again, or pick another model in Settings.", "Model berhenti di tengah jawaban. Coba lagi, atau ganti model di Pengaturan." },
             { "Zoom in on the part you ask about (Jev)", "Perbesar bagian layar yang ditanyakan (Jev)" },
-            { "Circle it on screen when I ask where", "Lingkari di layar kalau ditanya letaknya" },
+            { "Mark it on screen when I ask where", "Tandai di layar kalau ditanya letaknya" },
             { "Start at login", "Mulai otomatis saat login" },
             { "API address (OpenAI-compatible)", "Alamat API (kompatibel OpenAI)" },
             { "Save", "Simpan" },
@@ -52,10 +56,6 @@ namespace Inky
             { " says the limit is reached. Wait a while, or use another provider.", " bilang batasnya sudah tercapai. Tunggu dulu, atau pakai provider lain." },
             { "Use OpenCode Go", "Pakai OpenCode Go" },
             { "Sign in with `opencode auth login`, or paste an API key.", "Login lewat `opencode auth login`, atau tempel API key." },
-            { "Plan used: ", "Kuota terpakai: " },
-            { "% of 5 hours, ", "% dari 5 jam, " },
-            { "% of the week, ", "% dari minggu ini, " },
-            { "% of the month", "% dari bulan ini" },
             { "Testing…", "Mengetes…" },
             { "Answers work, ", "Jawaban jalan, " },
             { "The answer model replied with nothing", "Model jawaban tidak membalas apa pun" },

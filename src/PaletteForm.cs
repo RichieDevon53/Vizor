@@ -14,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 
-namespace Inky
+namespace Vizor
 {
     public partial class PaletteForm : Form
     {
@@ -65,7 +65,9 @@ namespace Inky
         ModelField cmbModel, cmbScreenModel;
         ModelPicker pickProvider, pickLeave, pickSide, pickSize, pickMotion;
         Label lblLeave, lblSide, lblSize, lblMotion, lblLang;
-        ModelPicker pickLang;
+        ModelPicker pickLang, pickTheme;
+        Label lblTheme;
+        UsageControl usage;
         Label lblProvider, lblNote;
         AppConfig draft;                      // provider fields being edited; nothing counts until Save
         List<ModelInfo> draftModels;
@@ -110,19 +112,19 @@ namespace Inky
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             KeyPreview = true;
-            Text = "Inky";
+            Text = "Vizor";
             Font = Theme.Font(9f, FontStyle.Regular);
             Width = baseWidth;
             Height = Theme.P(120);
             AutoScaleMode = AutoScaleMode.None;
 
             ApplyLook();
-            ink.Hold = delegate { return Visible && !hiding; };
+            answer.Hold = delegate { return Visible && !hiding; };
             BuildHeader();
             BuildHome();
             BuildSettings();
 
-            if (!Demo) { BuildTray(); MigrateAutoStart(); After(1500, InkWindow.Warm); }
+            if (!Demo) { BuildTray(); MigrateAutoStart(); After(1500, AnswerWindow.Warm); }
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             UpdatePanelVisibility();
         }
@@ -177,6 +179,7 @@ namespace Inky
             input.ForeColor = Theme.TextCol;
             input.Font = InputFont();
             input.MaxLength = 4000;
+            input.AutoSize = false; // the font is taller than the box would make itself
             input.TextChanged += InputTextChanged;
             input.KeyDown += InputKeyDown;
             input.HandleCreated += delegate
@@ -210,6 +213,11 @@ namespace Inky
         {
             panelHome = new DoubleBufferedPanel();
             panelHome.BackColor = Theme.Bg;
+            panelHome.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Theme.Field(e.Graphics, panelHome.ClientRectangle, HistoryItem.LensAt, HistoryItem.LensOn);
+                Theme.Lens(e.Graphics, HistoryItem.LensAt, HistoryItem.LensOn);
+            };
             Controls.Add(panelHome);
 
             lblRecent = new Label();
@@ -290,9 +298,12 @@ namespace Inky
             lblSize = MakeFieldLabel(Lang.T("Answer text size")); pickSize = new ModelPicker();
             lblMotion = MakeFieldLabel(Lang.T("Animation")); pickMotion = new ModelPicker();
             lblLang = MakeFieldLabel(Lang.T("Language")); pickLang = new ModelPicker();
+            lblTheme = MakeFieldLabel(Lang.T("Theme")); pickTheme = new ModelPicker();
+            usage = new UsageControl { Visible = false };
+            panelSettings.Controls.AddRange(new Control[] { lblTheme, pickTheme, usage });
             panelSettings.Controls.AddRange(new Control[] { lblLang, pickLang, lblLeave, pickLeave, lblSide, pickSide, lblSize, pickSize, lblMotion, pickMotion });
 
-            togPoint = new ToggleControl(); togPoint.Caption = Lang.T("Circle it on screen when I ask where"); panelSettings.Controls.Add(togPoint);
+            togPoint = new ToggleControl(); togPoint.Caption = Lang.T("Mark it on screen when I ask where"); panelSettings.Controls.Add(togPoint);
             togJev = new ToggleControl(); togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)"); panelSettings.Controls.Add(togJev);
             togLogin = new ToggleControl(); togLogin.Caption = Lang.T("Start at login"); panelSettings.Controls.Add(togLogin);
 
@@ -370,6 +381,7 @@ namespace Inky
         {
             base.OnResize(e);
             UpdateRegion();
+            Invalidate(); // the outline moves with the edge
             if (settingHeight) return; // animated height step: content is already laid out for the target
             LayoutHeader();
             LayoutActive();
@@ -378,7 +390,7 @@ namespace Inky
         void UpdateRegion()
         {
             if (Width <= 0 || Height <= 0) return;
-            using (GraphicsPath p = Theme.RoundRect(new RectangleF(0, 0, Width, Height), Theme.P(16)))
+            using (GraphicsPath p = Theme.RoundRect(new RectangleF(0, 0, Width, Height), Theme.P(4)))
             {
                 Region old = Region;
                 Region = new Region(p);
@@ -389,22 +401,23 @@ namespace Inky
         void LayoutHeader()
         {
             if (header == null) return;
-            header.SetBounds(0, 0, Width, Theme.P(64));
-            divider.SetBounds(0, Theme.P(64), Width, 1);
+            header.SetBounds(Edge, Edge, Width - 2 * Edge, HeadH - Edge);
+            divider.SetBounds(Edge, HeadH, Width - 2 * Edge, 1);
+            int drop = StripH - Edge - Theme.P(2);
             int gearX = Width - Theme.P(14) - Theme.P(28);
-            btnGear.SetBounds(gearX, Theme.P(18), Theme.P(28), Theme.P(28));
+            btnGear.SetBounds(gearX, drop + Theme.P(18), Theme.P(28), Theme.P(28));
             keyHint.Caption = PrettyShortcut(hasShot ? cfg.screenShortcut : cfg.shortcut);
             int khW = keyHint.MeasureWidth();
-            keyHint.SetBounds(gearX - Theme.P(8) - khW, Theme.P(21), khW, Theme.P(22));
-            btnClear.SetBounds(keyHint.Left - Theme.P(2) - Theme.P(24), Theme.P(18), Theme.P(24), Theme.P(28));
+            keyHint.SetBounds(gearX - Theme.P(8) - khW, drop + Theme.P(21), khW, Theme.P(22));
+            btnClear.SetBounds(keyHint.Left - Theme.P(2) - Theme.P(24), drop + Theme.P(18), Theme.P(24), Theme.P(28));
             int inputX = Theme.P(56);
             if (hasShot && thumb.Image != null)
             {
-                thumb.SetBounds(inputX, (Theme.P(64) - thumb.Image.Height) / 2, thumb.Image.Width, thumb.Image.Height);
+                thumb.SetBounds(inputX, drop + (Theme.P(64) - thumb.Image.Height) / 2, thumb.Image.Width, thumb.Image.Height);
                 inputX = thumb.Right + Theme.P(12);
             }
             int inputRight = btnClear.Visible ? btnClear.Left - Theme.P(6) : keyHint.Left - Theme.P(8);
-            input.SetBounds(inputX, Theme.P(19), Math.Max(Theme.P(140), inputRight - inputX), Theme.P(26));
+            input.SetBounds(inputX, drop + Theme.P(19), Math.Max(Theme.P(140), inputRight - inputX), Theme.P(30));
         }
 
         void LayoutActive()
@@ -412,10 +425,10 @@ namespace Inky
             if (panelHome == null || panelSettings == null) return;
             UpdatePanelVisibility();
             int contentH = settingsOpen ? LayoutSettings() : LayoutHome();
-            int top = Theme.P(64) + 1;
-            panelHome.SetBounds(0, top, Width, contentH);
-            panelSettings.SetBounds(0, top, Width, contentH);
-            AnimateHeight(top + contentH);
+            int top = HeadH + 1;
+            panelHome.SetBounds(Edge, top, Width - 2 * Edge, contentH);
+            panelSettings.SetBounds(Edge, top, Width - 2 * Edge, contentH);
+            AnimateHeight(top + contentH + Edge);
         }
 
         /* Height glides to each new state instead of snapping. */
@@ -448,7 +461,7 @@ namespace Inky
             int y = Theme.P(11);
             lblRecent.SetBounds(padX - Theme.P(2), y, Theme.P(240), Theme.P(22));
             lblRecent.Text = hasShot ? Lang.T("Only sent when you press Enter, to ") + cfg.Info().Name : Lang.T("Recent");
-            lblRecent.Width = Theme.P(420);
+            lblRecent.Width = TextRenderer.MeasureText(lblRecent.Text, lblRecent.Font).Width + Theme.P(8);
             btnClearHistory.Text = hasShot ? Lang.T("Remove screen") : Lang.T("Clear");
             btnClearHistory.Visible = hasShot || history.Count > 0;
             int chw = btnClearHistory.MeasureWidth(Theme.P(10));
@@ -457,12 +470,10 @@ namespace Inky
             if (hasShot) { homeEmpty.Visible = false; return y + Theme.P(7); }
 
             int visibleCount = 0;
-            foreach (HistoryItem item in historyItems)
-            {
-                item.SetBounds(padX - Theme.P(4), y, W + Theme.P(8), Theme.P(40));
-                y += Theme.P(40) + Theme.P(2);
-                visibleCount++;
-            }
+            homeTop = y;
+            visibleCount = historyItems.Count;
+            PlaceItems();
+            if (visibleCount > 0) y += visibleCount * (HistoryItem.Base + ItemGap) + HistoryItem.Spare;
             if (visibleCount == 0)
             {
                 homeEmpty.Visible = true;
@@ -477,6 +488,77 @@ namespace Inky
                 y += Theme.P(7);
             }
             return y;
+        }
+
+        /* The scope follows the mouse a little behind it. Nothing is repainted while it rests. */
+        double lensMs;
+        Point? lensPinned; // dev: --demo lens
+
+        void GlideLens()
+        {
+            if (!Visible || hiding) { HistoryItem.LensOn = 0; Motion.RemoveLoop(GlideLens); return; }
+            double now = Motion.NowMs, dt = Math.Min(100, now - lensMs) / 1000;
+            lensMs = now;
+            Point at = lensPinned ?? panelHome.PointToClient(Cursor.Position);
+            bool on = !settingsOpen && !Motion.Reduced && panelHome.ClientRectangle.Contains(at);
+            PointF was = HistoryItem.LensAt;
+            double wasOn = HistoryItem.LensOn, k = 1 - Math.Exp(-24 * dt);
+            if (on) HistoryItem.LensAt = wasOn <= 0 ? (PointF)at : new PointF((float)(was.X + (at.X - was.X) * k), (float)(was.Y + (at.Y - was.Y) * k));
+            double to = on ? 1 : 0, next = wasOn + (to - wasOn) * (1 - Math.Exp(-16 * dt));
+            HistoryItem.LensOn = Math.Abs(to - next) < 0.01 ? to : next;
+            if (HistoryItem.LensOn == wasOn && (wasOn == 0 || Math.Abs(was.X - HistoryItem.LensAt.X) + Math.Abs(was.Y - HistoryItem.LensAt.Y) < 0.05)) return;
+            panelHome.Invalidate(false);
+            int reach = Theme.P(60);
+            foreach (HistoryItem i in historyItems) if (i.Bottom > HistoryItem.LensAt.Y - reach - Theme.P(20) && i.Top < HistoryItem.LensAt.Y + reach + Theme.P(20)) i.Invalidate();
+        }
+
+        /* The list keeps one fixed height: the row under the mouse takes the spare room, so
+           nothing slides out from under the cursor. */
+        static int ItemGap { get { return Theme.P(5); } }
+        int homeTop;
+        HistoryItem focusItem;
+        double homeMs;
+
+        void PlaceItems()
+        {
+            double y = homeTop;
+            foreach (HistoryItem i in historyItems)
+            {
+                int top = (int)Math.Round(y);
+                i.SetBounds(Theme.P(14), top, Width - 2 * Edge - Theme.P(28), (int)Math.Round(y + i.H) - top);
+                y += i.H + ItemGap;
+            }
+        }
+
+        void FocusItem(HistoryItem item)
+        {
+            if (focusItem == item) return;
+            focusItem = item;
+            homeMs = Motion.NowMs;
+            Motion.AddLoop(GlideHome);
+        }
+
+        void GlideHome()
+        {
+            double now = Motion.NowMs, k = Motion.Reduced ? 1 : 1 - Math.Exp(-14 * Math.Min(100, now - homeMs) / 1000), rest = 0;
+            homeMs = now;
+            bool moving = false;
+            foreach (HistoryItem i in historyItems)
+            {
+                if (i == focusItem) continue;
+                i.H += (HistoryItem.Base - i.H) * k;
+                i.Att += (0 - i.Att) * k;
+                if (i.H - HistoryItem.Base < 0.4) { i.H = HistoryItem.Base; i.Att = 0; } else moving = true;
+                rest += i.H;
+            }
+            if (focusItem != null && historyItems.Contains(focusItem))
+            {
+                focusItem.H = historyItems.Count * HistoryItem.Base + HistoryItem.Spare - rest;
+                focusItem.Att = moving ? focusItem.Att + (1 - focusItem.Att) * k : 1;
+            }
+            PlaceItems();
+            foreach (HistoryItem i in historyItems) i.Invalidate();
+            if (!moving) Motion.RemoveLoop(GlideHome);
         }
 
         /* Two label-over-field pairs side by side; returns the y of the next row. */
@@ -507,10 +589,12 @@ namespace Inky
             y = FieldRow(y, lblProvider, pickProvider, lblApi, fieldHosts[txtApiKey]);
             y = FieldRow(y, lblModel, cmbModel, lblScreenModel, cmbScreenModel);
             lblNote.SetBounds(padX, y - Theme.P(6), W, Theme.P(18));
+            usage.SetBounds(padX, y - Theme.P(6), W, Theme.P(18));
             y += Theme.P(18);
             y = FieldRow(y, lblLeave, pickLeave, lblSide, pickSide);
             y = FieldRow(y, lblSize, pickSize, lblMotion, pickMotion);
-            y = FieldRow(y, lblLang, pickLang, lblBaseUrl, fieldHosts[txtBaseUrl]);
+            y = FieldRow(y, lblTheme, pickTheme, lblLang, pickLang);
+            if (draft != null && draft.provider == Providers.Custom) y = FieldRow(y, lblBaseUrl, fieldHosts[txtBaseUrl], null, null);
 
             int tx = padX;
             y += Theme.P(2);
@@ -532,11 +616,33 @@ namespace Inky
 
         /* ----------------------------- header paint ----------------------------- */
 
-        RectangleF MarkRect() { return new RectangleF(Theme.P(16), Theme.P(16), Theme.P(32), Theme.P(32)); }
+        static int Edge { get { return Theme.P(2); } }      // room for the outline and its corner brackets
+        static int StripH { get { return Theme.P(30); } }
+        static int HeadH { get { return StripH + Theme.P(60); } }
+        RectangleF MarkRect() { return new RectangleF(Theme.P(17), StripH + Theme.P(16), Theme.P(26), Theme.P(26)); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Rectangle r = ClientRectangle;
+            Theme.Outline(e.Graphics, Theme.T.Strong, r, Theme.Px);
+            Theme.Brackets(e.Graphics, Theme.T.Accent, r, Theme.P(14), Edge);
+        }
 
         void HeaderPaint(object sender, PaintEventArgs e)
         {
-            Theme.DrawMark(e.Graphics, MarkRect());
+            Graphics g = e.Graphics;
+            Skin s = Theme.T;
+            int h = StripH - Edge;
+            Theme.Fill(g, s.Muted, 0, 0, header.Width, h);
+            Theme.Fill(g, s.Border, 0, h, header.Width, Theme.Px);
+            Theme.Fill(g, s.Accent, Theme.P(16), (h - Theme.P(6)) / 2, Theme.P(6), Theme.P(6));
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            float y = (h - Theme.Label.GetHeight(g)) / 2f;
+            Theme.Track(g, "Vizor", Theme.LabelBold, s.Fg, Theme.P(30), y);
+            // Where the next question goes, always in sight.
+            string to = cfg.Info().Name + " / " + (hasShot && cfg.screenModel.Length > 0 ? cfg.screenModel : cfg.model);
+            using (SolidBrush b = new SolidBrush(s.Fg3)) g.DrawString(to, Theme.Label, b, header.Width - Theme.P(16) - AnswerLayout.Measure(to, Theme.Label), y, AnswerLayout.Format);
+            Theme.DrawMark(g, MarkRect());
         }
 
         /* ----------------------------- window lifecycle ----------------------------- */
@@ -558,7 +664,7 @@ namespace Inky
             base.OnHandleCreated(e);
             try
             {
-                int pref = 2;
+                int pref = 1; // square corners: the palette draws its own
                 DwmSetWindowAttribute(Handle, 33, ref pref, sizeof(int));
             }
             catch { }
@@ -592,7 +698,7 @@ namespace Inky
             }
             UnregisterHotKey(Handle, HOTKEY_ID);
             UnregisterHotKey(Handle, HOTKEY_SCREEN_ID);
-            ink.Dispose();
+            answer.Dispose();
             pointer.Dispose();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosing(e);
@@ -744,6 +850,8 @@ namespace Inky
                 Location = new Point(final.X, final.Y + (int)Math.Round(rise * (1 - startOpacity)));
             }
             Show();
+            lensMs = Motion.NowMs;
+            Motion.AddLoop(GlideLens);
             TopMost = true;
             BringToFront();
             Activate();
@@ -799,7 +907,7 @@ namespace Inky
         {
             tray = new NotifyIcon();
             try { tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { tray.Icon = SystemIcons.Application; }
-            tray.Text = "Inky";
+            tray.Text = "Vizor";
             tray.Visible = true;
             tray.MouseClick += delegate(object s, MouseEventArgs e)
             {
@@ -820,7 +928,7 @@ namespace Inky
             trayMenu.Font = Theme.Font(9f, FontStyle.Regular);
             trayMenu.ForeColor = Theme.TextBody;
             trayMenu.BackColor = Theme.BgSoft;
-            ToolStripMenuItem title = new ToolStripMenuItem("Inky");
+            ToolStripMenuItem title = new ToolStripMenuItem("Vizor");
             title.Enabled = false;
             trayMenu.Items.Add(title);
             ToolStripMenuItem open = new ToolStripMenuItem(Lang.T("Ask   ") + PrettyShortcut(cfg.shortcut));
@@ -884,11 +992,11 @@ namespace Inky
             ToolStripMenuItem quit = new ToolStripMenuItem(Lang.T("Quit"));
             quit.Click += delegate { ExitApp(); };
             trayMenu.Items.Add(quit);
-            tray.Text = "Inky  " + PrettyShortcut(cfg.shortcut) + Lang.T("  screen ") + PrettyShortcut(cfg.screenShortcut);
+            tray.Text = "Vizor  " + PrettyShortcut(cfg.shortcut) + Lang.T("  screen ") + PrettyShortcut(cfg.screenShortcut);
             tray.ContextMenuStrip = trayMenu;
         }
 
-        /* The old Jev Palette entry would launch a second app fighting for the same shortcuts. */
+        /* An entry from one of the old names would launch a second app fighting for the same shortcuts. */
         void MigrateAutoStart()
         {
             try
@@ -897,9 +1005,10 @@ namespace Inky
                 {
                     if (key == null) return;
                     // Moving the folder leaves the entry pointing at an exe that is gone.
-                    string entry = key.GetValue("Inky") as string;
+                    string entry = key.GetValue("Vizor") as string;
                     bool moved = entry != null && !File.Exists(entry.Replace("\"", "").Replace(" --hidden", ""));
-                    if (!moved && key.GetValue("JevPalette") == null) return;
+                    if (!moved && key.GetValue("Inky") == null && key.GetValue("JevPalette") == null) return;
+                    key.DeleteValue("Inky", false);
                     key.DeleteValue("JevPalette", false);
                 }
                 SetAutoStart(cfg.startAtLogin);
@@ -914,8 +1023,8 @@ namespace Inky
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
                 {
                     if (key == null) return;
-                    if (enabled) key.SetValue("Inky", "\"" + Application.ExecutablePath + "\" --hidden");
-                    else key.DeleteValue("Inky", false);
+                    if (enabled) key.SetValue("Vizor", "\"" + Application.ExecutablePath + "\" --hidden");
+                    else key.DeleteValue("Vizor", false);
                 }
             }
             catch { }
@@ -975,7 +1084,7 @@ namespace Inky
                 e.Handled = true;
                 e.SuppressKeyPress = true;
                 if (settingsOpen) { CloseSettings(); return; }
-                if (ink.Active) CloseInk();
+                if (answer.Active) CloseInk();
                 HidePalette();
                 return;
             }
@@ -986,6 +1095,8 @@ namespace Inky
         {
             foreach (HistoryItem item in historyItems) { panelHome.Controls.Remove(item); item.Dispose(); }
             historyItems.Clear();
+            focusItem = null;
+            Motion.RemoveLoop(GlideHome);
             int count = Math.Min(6, history.Count);
             for (int i = 0; i < count; i++)
             {
@@ -994,6 +1105,12 @@ namespace Inky
                 item.Title = h.query ?? "";
                 string m = h.routeMode == "screen" ? Lang.T("Screen  ") + h.model : (h.model == "local" ? Lang.T("Local") : (h.model ?? ""));
                 item.Meta = m + (h.ms > 0 ? "  " + Seconds(h.ms) : "") + "  " + RelativeTime(h.ts);
+                item.Preview = Markdown.Plain((h.answer ?? "").Length > 400 ? h.answer.Substring(0, 400) : h.answer, false).Replace('\n', ' ');
+                item.H = HistoryItem.Base + (i == 0 ? HistoryItem.Spare : 0);
+                item.Att = i == 0 ? 1 : 0;
+                if (i == 0) focusItem = item;
+                HistoryItem self = item;
+                item.MouseEnter += delegate { FocusItem(self); };
                 item.Click += delegate { ShowSaved(h); };
                 historyItems.Add(item);
                 panelHome.Controls.Add(item);
@@ -1047,6 +1164,9 @@ namespace Inky
             pickLeave.SetChoices(cfg.answerSeconds.ToString(), "-1", Lang.T("Automatic, by answer length"), "10", Lang.T("10 seconds"), "20", Lang.T("20 seconds"), "40", Lang.T("40 seconds"), "60", Lang.T("1 minute"), "120", Lang.T("2 minutes"), "0", Lang.T("Never, keep until closed"));
             pickSide.SetChoices(cfg.answerSide, "right", Lang.T("Bottom right"), "left", Lang.T("Bottom left"));
             pickSize.SetChoices(cfg.textSize, "small", Lang.T("Small"), "normal", "Normal", "large", Lang.T("Large"));
+            List<string> looks = new List<string>();
+            foreach (Skin k in Theme.Skins) { looks.Add(k.Key); looks.Add(k.Name); }
+            pickTheme.SetChoices(cfg.theme, looks.ToArray());
             pickMotion.SetChoices(cfg.motion, "normal", "Normal", "fast", Lang.T("Fast"), "off", Lang.T("Off"));
             togPoint.Checked = cfg.pointing;
             togJev.Checked = cfg.jevFocus;
@@ -1075,6 +1195,7 @@ namespace Inky
             txtBaseUrl.Text = draft.baseUrl;
             lblBaseUrl.Visible = fieldHosts[txtBaseUrl].Visible = draft.provider == Providers.Custom;
             lblNote.Text = Lang.T(p.Note);
+            usage.Visible = false; lblNote.Visible = true;
             lblNote.Cursor = p.KeyUrl.Length > 0 ? Cursors.Hand : Cursors.Default;
             statusLbl.Text = "";
             ShowKeySource();
@@ -1106,10 +1227,18 @@ namespace Inky
                 using (CancellationTokenSource limit = new CancellationTokenSource(10000))
                 {
                     int[] u = await ApiClient.GoUsageAsync(d, limit.Token);
-                    if (draft == d && d.provider == Providers.Go) lblNote.Text = Lang.T("Plan used: ") + u[0] + Lang.T("% of 5 hours, ") + u[1] + Lang.T("% of the week, ") + u[2] + Lang.T("% of the month");
+                    if (draft == d && d.provider == Providers.Go) ShowUsage(u);
                 }
             }
             catch (Exception ex) { Log("usage failed: " + ex.GetType().Name); }
+        }
+
+        void ShowUsage(int[] percent)
+        {
+            usage.Names = new string[] { Lang.T("5 h used"), Lang.T("Week"), Lang.T("Month") };
+            usage.Percent = percent;
+            usage.Visible = true; lblNote.Visible = false;
+            usage.Invalidate();
         }
 
         /* Tries the settings on screen, saved or not. */
@@ -1179,6 +1308,7 @@ namespace Inky
             lblSide.Text = Lang.T("Answer position");
             lblSize.Text = Lang.T("Answer text size");
             lblMotion.Text = Lang.T("Animation");
+            lblTheme.Text = Lang.T("Theme");
             lblLang.Text = Lang.T("Language");
             lblBaseUrl.Text = Lang.T("API address (OpenAI-compatible)");
             btnSave.Text = Lang.T("Save");
@@ -1187,7 +1317,7 @@ namespace Inky
             btnRefreshModels.Text = Lang.T("Reload models");
             btnClearKey.Text = Lang.T("Remove saved key");
             homeEmpty.Text = Lang.T("Nothing here yet. Answers are written in the corner of your screen.");
-            togPoint.Caption = Lang.T("Circle it on screen when I ask where");
+            togPoint.Caption = Lang.T("Mark it on screen when I ask where");
             togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)");
             togLogin.Caption = Lang.T("Start at login");
             togPoint.Invalidate(); togJev.Invalidate(); togLogin.Invalidate();
@@ -1196,14 +1326,28 @@ namespace Inky
             SetCue();
         }
 
+        /* Controls copied their colours when they were built: swap each for its counterpart. */
+        static void Repaint(Control c, Skin old)
+        {
+            Skin t = Theme.T;
+            Color[] was = { old.Canvas, old.Surface, old.Focus, old.Border, old.Strong, old.Fg3, old.Fg2, old.Fg, Theme.Mix(old.Fg2, old.Fg, 0.6) };
+            Color[] now = { t.Canvas, t.Surface, t.Focus, t.Border, t.Strong, t.Fg3, t.Fg2, t.Fg, Theme.TextBody };
+            int back = Array.IndexOf(was, c.BackColor), fore = Array.IndexOf(was, c.ForeColor);
+            if (back >= 0) c.BackColor = now[back];
+            if (fore >= 0) c.ForeColor = now[fore];
+            foreach (Control k in c.Controls) Repaint(k, old);
+        }
+
         void ApplyLook()
         {
             Lang.Indonesian = cfg.language == "id";
             ApplyTexts();
+            Skin before = Theme.T;
+            if (Theme.Use(cfg.theme) && statusLbl != null) { Repaint(this, before); UpdateRegion(); Invalidate(true); }
             Motion.Off = cfg.motion == "off";
             Motion.Pace = cfg.motion == "fast" ? 1.8 : 1;
-            InkWindow.OnLeft = cfg.answerSide == "left";
-            InkLayout.Scale = cfg.textSize == "small" ? 0.9f : cfg.textSize == "large" ? 1.2f : 1f;
+            AnswerWindow.OnLeft = cfg.answerSide == "left";
+            AnswerLayout.Scale = cfg.textSize == "small" ? 0.9f : cfg.textSize == "large" ? 1.2f : 1f;
         }
 
         void SaveSettings()
@@ -1242,6 +1386,7 @@ namespace Inky
             cfg.answerSide = pickSide.SelectedId;
             cfg.textSize = pickSize.SelectedId;
             cfg.motion = pickMotion.SelectedId;
+            cfg.theme = pickTheme.SelectedId;
             ApplyLook();
             cfg.pointing = togPoint.Checked;
             cfg.jevFocus = togJev.Checked;

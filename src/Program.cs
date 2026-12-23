@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace Inky
+namespace Vizor
 {
     static class Program
     {
@@ -25,6 +25,7 @@ namespace Inky
                     if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];
                     if (a == "--ask" && i + 1 < args.Length) PaletteForm.DemoAsk = args[++i];
                     if (a == "--lang" && i + 1 < args.Length) PaletteForm.DemoLang = args[++i];
+                    if (a == "--theme" && i + 1 < args.Length) PaletteForm.DemoTheme = args[++i];
                     if (a == "--image" && i + 1 < args.Length) PaletteForm.DemoImage = args[++i];
                 }
             }
@@ -43,7 +44,7 @@ namespace Inky
                 return 0;
             }
             bool created;
-            using (Mutex mutex = new Mutex(true, "Inky_SingleInstance_v1", out created))
+            using (Mutex mutex = new Mutex(true, "Vizor_SingleInstance_v1", out created))
             {
                 if (!created) return 0;
                 Application.EnableVisualStyles();
