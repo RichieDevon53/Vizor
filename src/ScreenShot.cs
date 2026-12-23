@@ -95,7 +95,7 @@ namespace Inky
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             TabStop = false;
-            AccessibleName = "Screenshot layar terlampir";
+            AccessibleName = Lang.T("Attached screenshot");
         }
 
         protected override void OnPaint(PaintEventArgs e)

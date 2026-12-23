@@ -138,7 +138,7 @@ The palette is flat. The stroke has one soft, offset shadow so it separates from
 - **Nib:** the drop at the writing point swells gently while working; the only ambient motion.
 - **Leaving:** 3.2 s fade after the reading time. Hovering brings the answer straight back.
 
-Everything becomes instant when Windows animation effects are off or Animasi is set to Mati.
+Everything becomes instant when Windows animation effects are off or Animation is set to Off.
 
 ## Do's and Don'ts
 

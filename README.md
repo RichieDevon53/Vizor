@@ -1,61 +1,61 @@
 # Inky
 
-Tanya AI dari mana saja di Windows, termasuk soal apa yang ada di layarmu. Jawabannya ditulis dengan tinta di atas sapuan kuas putih di pojok layar, tanpa mengganggu pekerjaanmu.
+Ask AI anything from anywhere in Windows, including about what is on your screen. The answer is written in ink on white brush strokes in the corner, out of the way of your work.
 
-App tray native (.NET Framework WinForms), satu file exe, tanpa dependency.
+A native tray app (.NET Framework WinForms): one exe, no dependencies.
 
-## Cara pakai
+## Usage
 
-| Shortcut | Fungsi |
+| Shortcut | What it does |
 |---|---|
-| `Ctrl+Alt+Space` | Tanya apa saja |
-| `Ctrl+Alt+M` | Lampirkan layar, lalu ketik pertanyaan soal layar itu |
-| `Enter` | Kirim |
-| `Esc` di palette | Tutup palette dan jawaban |
+| `Ctrl+Alt+Space` | Ask anything |
+| `Ctrl+Alt+M` | Attach your screen, then type a question about it |
+| `Enter` | Send |
+| `Esc` in the palette | Close the palette and the answer |
 
-- Screenshot baru dikirim setelah kamu menekan Enter. **Lepas layar** membatalkannya.
-- Jawaban memudar sendiri setelah beberapa saat. Arahkan mouse ke jawaban untuk menahannya.
-- **Tanya lagi** melanjutkan percakapan, dengan layar yang sama kalau pertanyaannya soal layar.
-- Klik item riwayat untuk membuka lagi jawabannya.
-- Jam, tanggal, hitungan, dan konversi satuan sederhana dijawab langsung tanpa AI.
+- A screenshot is only sent when you press Enter. **Remove screen** discards it.
+- Answers fade out on their own after a while. Hover over one to keep it.
+- **Follow up** continues the conversation, with the same screen if the question was about one.
+- Click an item under Recent to reopen its answer.
+- Simple time, date, arithmetic, and unit questions are answered instantly without AI.
 
-## Menjalankan
+## Getting started
 
-Butuh Windows 10/11 dengan .NET Framework 4.x.
+Requires Windows 10 or 11 with .NET Framework 4.x.
 
 ```bat
 scripts\build.bat
 start.vbs
 ```
 
-Lalu siapkan model, pilih salah satu:
+Then connect a model, either way:
 
-- **OpenCode Go** (default): login dengan `opencode auth login`, atau isi API key di Pengaturan.
-- **Server lain yang kompatibel dengan OpenAI**: isi alamat API, API key, dan model di Pengaturan. Server lokal boleh tanpa key. Jalur ini belum diuji dengan setiap provider.
+- **OpenCode Go** (default): sign in with `opencode auth login`, or add an API key in Settings.
+- **Another OpenAI-compatible server**: set the API address, API key, and models in Settings. A local server can go without a key. This path has not been tested with every provider.
 
-Login OpenCode hanya dipakai untuk `opencode.ai`, tidak pernah dikirim ke server lain.
+Your OpenCode sign-in is only used for `opencode.ai` and is never sent to another server.
 
-## Pengaturan
+## Settings
 
-Shortcut, model jawaban, model layar, lama jawaban tampil, posisi (kanan atau kiri bawah), ukuran teks, animasi, alamat API, dan mulai otomatis saat login.
+Shortcuts, answer and screen models, how long answers stay, position (bottom right or left), text size, animation, API address, start at login, and language. Inky is in English by default; Bahasa Indonesia is available. Answers follow the language of your question.
 
-**Perbesar bagian layar yang ditanyakan** memakai [Jev](https://docs.typesafe.ai/) untuk mencari area yang relevan, lalu mengirim perbesarannya supaya teks kecil lebih terbaca. Hanya aktif di OpenCode dan untuk layar yang lebih lebar dari 1280 px. Fitur gambar Jev masih eksperimental; kalau gagal, Inky memakai screenshot biasa.
+**Zoom in on the part you ask about** uses [Jev](https://docs.typesafe.ai/) to find the relevant area and sends a close-up, so small text is easier to read. It works with OpenCode only, on screens wider than 1280 px. Jev's image support is experimental; if it fails, Inky uses the plain screenshot.
 
-## Privasi
+## Privacy
 
-- Pertanyaan dan screenshot yang kamu kirim diteruskan ke penyedia model pilihanmu. Kebijakan penyimpanan datanya mengikuti penyedia itu.
-- Riwayat teks disimpan lokal di `%APPDATA%\inky`. Screenshot hanya ada di memori.
-- API key yang diisi di Pengaturan disimpan sebagai teks biasa di `%APPDATA%\inky\config.json`.
+- Questions and screenshots you send go to the model provider you chose, under that provider's data policy.
+- Text history is stored locally in `%APPDATA%\inky`. Screenshots are kept in memory only.
+- An API key entered in Settings is stored as plain text in `%APPDATA%\inky\config.json`.
 
-## Pengembangan
+## Development
 
 ```bat
-Inky.exe --selftest > hasil.txt
+Inky.exe --selftest > result.txt
 Inky.exe --demo ink --shot C:\path\ink.png
 ```
 
-State demo: `home`, `screen`, `settings`, `ink`, `inklong`, `inkerror`, `inkfade`, dan `live` (mengirim request sungguhan; pakai `--ask` dan `--image`).
+Demo states: `home`, `screen`, `settings`, `ink`, `inklong`, `inkerror`, `inkfade`, and `live` (sends a real request; use `--ask` and `--image`). Add `--lang id` for Indonesian.
 
-Aturan visual ada di [DESIGN.md](DESIGN.md). Ikon dibuat dengan `uv run --no-project --with pillow python scripts/generate_icon.py`.
+Interface text is written in English in the code; translations live in `src/Lang.cs`. Visual rules are in [DESIGN.md](DESIGN.md). Icons are generated with `uv run --no-project --with pillow python scripts/generate_icon.py`.
 
-Inky adalah project pribadi, tidak berafiliasi dengan OpenCode atau TypeSafe AI.
+Inky is a personal project and is not affiliated with OpenCode or TypeSafe AI.

@@ -118,7 +118,7 @@
       "kind": "button",
       "refersTo": "button-primary",
       "description": "Paper fill, ink text; one per view.",
-      "html": "<button class=\"ds-btn-primary\">Simpan</button>",
+      "html": "<button class=\"ds-btn-primary\">Save</button>",
       "css": ".ds-btn-primary{background:#F5F5F5;color:#0A0A0A;border:1px solid #F5F5F5;border-radius:7px;height:29px;padding:0 18px;font:400 11.3px 'Segoe UI Variable Text','Segoe UI',sans-serif;transition:background .12s}.ds-btn-primary:hover{background:#E1E1E1}.ds-btn-primary:active{background:#D4D4D4}.ds-btn-primary:focus-visible{outline:1px solid #F5F5F5;outline-offset:2px}"
     },
     {
@@ -126,7 +126,7 @@
       "kind": "button",
       "refersTo": "button-secondary",
       "description": "Raised, hairline outline; hover brightens.",
-      "html": "<button class=\"ds-btn\">Salin</button>",
+      "html": "<button class=\"ds-btn\">Copy</button>",
       "css": ".ds-btn{background:#141414;color:#C6C6C6;border:1px solid #262626;border-radius:7px;height:28px;padding:0 14px;font:400 11.3px 'Segoe UI Variable Text','Segoe UI',sans-serif;transition:all .12s}.ds-btn:hover{background:#1C1C1C;border-color:#3E3E3E;color:#F5F5F5}.ds-btn:active{background:#242424}.ds-btn:focus-visible{outline:1px solid #F5F5F5;outline-offset:2px}"
     },
     {
@@ -150,7 +150,7 @@
       "kind": "custom",
       "refersTo": "",
       "description": "Sliding switch; paper track when on.",
-      "html": "<label class=\"ds-sw\"><input type=\"checkbox\" checked><span></span>Mulai otomatis saat login</label>",
+      "html": "<label class=\"ds-sw\"><input type=\"checkbox\" checked><span></span>Start at login</label>",
       "css": ".ds-sw{display:inline-flex;align-items:center;gap:9px;color:#C6C6C6;font:400 11.7px 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer}.ds-sw input{position:absolute;opacity:0}.ds-sw span{position:relative;width:28px;height:16px;border-radius:8px;background:#141414;border:1px solid #3E3E3E;transition:background .22s cubic-bezier(.16,1,.3,1)}.ds-sw span::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#A0A0A0;transition:transform .22s cubic-bezier(.16,1,.3,1),background .22s}.ds-sw input:checked+span{background:#F5F5F5;border-color:#F5F5F5}.ds-sw input:checked+span::after{transform:translateX(12px);background:#0A0A0A}.ds-sw:hover{color:#F5F5F5}.ds-sw input:focus-visible+span{outline:1px solid #F5F5F5;outline-offset:2px}.ds-sw:active span{background:#1C1C1C}"
     }
   ],

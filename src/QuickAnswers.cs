@@ -15,18 +15,15 @@ namespace Inky
     // Deterministic, zero-latency answers. Anything not handled returns null and goes to the chat model.
     public static class QuickAnswers
     {
-        static readonly TimeZoneInfo JakartaTz = ResolveJakarta();
-        static readonly CultureInfo Id = new CultureInfo("id-ID");
+        static readonly CultureInfo IdCulture = new CultureInfo("id-ID"), EnCulture = new CultureInfo("en-US");
+        public static TimeZoneInfo Zone = TimeZoneInfo.Local;
 
-        static TimeZoneInfo ResolveJakarta()
-        {
-            try { return TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time"); }
-            catch
-            {
-                try { return TimeZoneInfo.FindSystemTimeZoneById("Asia/Jakarta"); }
-                catch { return TimeZoneInfo.Local; }
-            }
-        }
+        // Replies follow the language of the question, then the interface language.
+        static readonly Regex IndoWords = new Regex(@"\b(jam|pukul|berapa|hari|tanggal|sekarang|hitung|dari|ke|jadi|ya|dong|sih)\b", RegexOptions.IgnoreCase);
+        static readonly Regex EnglishWords = new Regex(@"\b(what|time|date|day|today|now|of|to|in|calculate)\b", RegexOptions.IgnoreCase);
+        static bool indo;
+
+        static CultureInfo Culture { get { return indo ? IdCulture : EnCulture; } }
 
         static readonly Dictionary<string, double> Length = new Dictionary<string, double>
         {
@@ -49,49 +46,23 @@ namespace Inky
             {"k","k"},{"kelvin","k"},{"reamur","r"},{"r","r"}
         };
 
-        static readonly Regex GreetingRe = new Regex(@"^(halo+|hal+o|hai+|hi+|hello+|hey+|pagi+|siang+|sore+|malam+|selamat\s+(pagi|siang|sore|malam)|tes|test|p(?:ing)?)(?:[\s!,.]+.*)?$", RegexOptions.IgnoreCase);
-        static readonly Regex ThanksRe = new Regex(@"^(makasih+|terima\s*kasih|thanks?(?:\s+ya)?|thank\s+you|tq|thx)(?:[\s!,.]+.*)?$", RegexOptions.IgnoreCase);
+        static DateTime Now(DateTime utc) { return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zone); }
 
-        static readonly string[] Hari = { "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu" };
-        static readonly string[] Bulan = { "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember" };
-
-        static DateTime JakartaNow(DateTime utc)
-        {
-            DateTime u = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-            return TimeZoneInfo.ConvertTimeFromUtc(u, JakartaTz);
-        }
-
-        public static string FormatTime(DateTime utc)
-        {
-            DateTime j = JakartaNow(utc);
-            return string.Format("{0:00}:{1:00}:{2:00} WIB", j.Hour, j.Minute, j.Second);
-        }
-
-        public static string FormatDate(DateTime utc)
-        {
-            DateTime j = JakartaNow(utc);
-            return Hari[(int)j.DayOfWeek] + ", " + j.Day + " " + Bulan[j.Month - 1] + " " + j.Year;
-        }
-
-        static string FormatNumber(double n)
-        {
-            if (double.IsNaN(n) || double.IsInfinity(n)) return n.ToString(Id);
-            double rounded = Math.Abs(n) >= 100 ? Math.Round(n * 1000.0) / 1000.0 : Math.Round(n * 1000000.0) / 1000000.0;
-            return rounded.ToString("N0", Id).TrimEnd('0').TrimEnd(','); // replaced below by general formatter
-        }
+        static string FormatDate(DateTime utc) { return Now(utc).ToString(indo ? "dddd, d MMMM yyyy" : "dddd, MMMM d, yyyy", Culture); }
 
         static string Num(double n)
         {
-            if (double.IsNaN(n) || double.IsInfinity(n)) return n.ToString(Id);
+            if (double.IsNaN(n) || double.IsInfinity(n)) return n.ToString(Culture);
             double rounded = Math.Abs(n) >= 100 ? Math.Round(n * 1000.0) / 1000.0 : Math.Round(n * 1000000.0) / 1000000.0;
             if (Math.Abs(rounded - Math.Round(rounded)) < 1e-9)
-                return Math.Round(rounded).ToString("N0", Id);
-            return rounded.ToString("0.######", Id);
+                return Math.Round(rounded).ToString("N0", Culture);
+            return rounded.ToString("0.######", Culture);
         }
 
         static double ParseNumber(string raw)
         {
-            string s = Regex.Replace(raw, @"\.(?=\d{3}\b)", "").Replace(',', '.');
+            // 1.500,5 in Indonesian, 1,500.5 in English
+            string s = indo ? Regex.Replace(raw, @"\.(?=\d{3}\b)", "").Replace(',', '.') : Regex.Replace(raw, @",(?=\d{3}\b)", "").Replace(',', '.');
             double v;
             double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
             return v;
@@ -115,48 +86,41 @@ namespace Inky
 
         static readonly Regex InstantRe = new Regex(
             @"^(?:(?:sekarang\s+)?(?:jam|pukul)\s+berapa(?:\s+sekarang)?|(?:hari ini\s+)?(?:hari apa|tanggal berapa)(?:\s+(?:sekarang|hari ini))?" +
-            @"|(?:berapa\s+|hitung\s+)?-?[\d.,]+\s*%\s*(?:dari|of)\s*-?[\d.,]+" +
-            @"|(?:berapa\s+)?-?\d+(?:[.,]\d+)?\s*°?[a-z]+\s+(?:ke|to|berapa|jadi)\s+°?[a-z]+" +
-            @"|(?:berapa\s+|hitung\s+)?[\d\s+\-*/^%().,x×÷]+(?:berapa)?)\s*(?:ya|dong|sih)?\s*[?=]*$", RegexOptions.IgnoreCase);
+            @"|what(?:'s| is) the time(?: now)?|what time is it(?: now)?|what(?:'s| is) (?:the date|today'?s date)(?: today)?|what day is it(?: today)?" +
+            @"|(?:berapa\s+|hitung\s+|what(?:'s| is)\s+)?-?[\d.,]+\s*%\s*(?:dari|of)\s*-?[\d.,]+" +
+            @"|(?:berapa\s+|convert\s+|what(?:'s| is)\s+)?-?\d+(?:[.,]\d+)?\s*°?[a-z]+\s+(?:ke|to|in|berapa|jadi)\s+°?[a-z]+" +
+            @"|(?:berapa\s+|hitung\s+|calculate\s+|what(?:'s| is)\s+)?[\d\s+\-*/^%().,x×÷]+(?:berapa)?)\s*(?:ya|dong|sih)?\s*[?=]*$", RegexOptions.IgnoreCase);
 
         /* Only when the whole question is one of these; "jam berapa toko buka?" belongs to the model. */
         public static QuickResult AnswerInstant(string query, DateTime utcNow)
         {
             string q = (query ?? "").Trim();
-            return InstantRe.IsMatch(q) ? AnswerLocal(q, utcNow) : null;
+            if (!InstantRe.IsMatch(q)) return null;
+            indo = IndoWords.IsMatch(q) || (!EnglishWords.IsMatch(q) && Lang.Indonesian);
+            return Answer(q, utcNow);
         }
 
-        public static QuickResult AnswerLocal(string query, DateTime utcNow)
+        static QuickResult Answer(string query, DateTime utcNow)
         {
             string text = (query ?? "").Trim();
             if (text.Length == 0) return null;
             string lower = text.ToLowerInvariant();
 
-            if (ThanksRe.IsMatch(lower))
-                return new QuickResult { Intent = "greeting", Text = "Sama-sama! Panggil lagi kalau ada yang mau ditanyakan." };
+            if (Regex.IsMatch(lower, @"\b(jam|pukul|time)\b"))
+                return new QuickResult { Intent = "time", Text = (indo ? "Sekarang " : "It's ") + Now(utcNow).ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " (" + FormatDate(utcNow) + ")." };
 
-            if (GreetingRe.IsMatch(lower))
-            {
-                DateTime j = JakartaNow(utcNow);
-                string salam = j.Hour < 11 ? "Selamat pagi" : j.Hour < 15 ? "Selamat siang" : j.Hour < 18 ? "Selamat sore" : "Selamat malam";
-                return new QuickResult { Intent = "greeting", Text = salam + "! Ada yang bisa dibantu?" };
-            }
-
-            if (Regex.IsMatch(lower, @"\b(jam berapa|pukul berapa|sekarang jam|what time|current time|time now)\b"))
-                return new QuickResult { Intent = "time", Text = "Sekarang " + FormatTime(utcNow) + " (" + FormatDate(utcNow) + ")." };
-
-            if (Regex.IsMatch(lower, @"\b(hari apa|tanggal berapa|tanggal hari ini|hari ini tanggal|today'?s date|what(?:'s| is) the date|what day is it)\b"))
-                return new QuickResult { Intent = "date", Text = "Hari ini " + FormatDate(utcNow) + "." };
+            if (Regex.IsMatch(lower, @"\b(hari apa|tanggal|date|day)\b"))
+                return new QuickResult { Intent = "date", Text = (indo ? "Hari ini " : "Today is ") + FormatDate(utcNow) + "." };
 
             Match pct = Regex.Match(lower, @"(-?[\d.,]+)\s*%\s*(?:dari|of)\s*(-?[\d.,]+)");
             if (pct.Success)
             {
                 double p = ParseNumber(pct.Groups[1].Value);
                 double b = ParseNumber(pct.Groups[2].Value);
-                return new QuickResult { Intent = "math", Text = Num(p) + "% dari " + Num(b) + " = " + Num((p / 100.0) * b) + "." };
+                return new QuickResult { Intent = "math", Text = Num(p) + (indo ? "% dari " : "% of ") + Num(b) + " = " + Num((p / 100.0) * b) + "." };
             }
 
-            Match um = Regex.Match(text, @"(-?\d+(?:[.,]\d+)?)\s*(°?[a-zA-Z]+)\s*(?:ke|to|berapa|jadi|=)\s*(°?[a-zA-Z]+)", RegexOptions.IgnoreCase);
+            Match um = Regex.Match(text, @"(-?\d+(?:[.,]\d+)?)\s*(°?[a-zA-Z]+)\s*(?:ke|to|in|berapa|jadi|=)\s*(°?[a-zA-Z]+)", RegexOptions.IgnoreCase);
             if (um.Success)
             {
                 double value = ParseNumber(um.Groups[1].Value);
@@ -178,13 +142,13 @@ namespace Inky
             }
 
             string mathCandidate = lower;
-            mathCandidate = Regex.Replace(mathCandidate, @"^(tolong\s+)?(berapa|hitung(?:kan)?|hasil(?:nya)?|what\s+is|calculate)\s+", "");
+            mathCandidate = Regex.Replace(mathCandidate, @"^(tolong\s+)?(berapa|hitung(?:kan)?|hasil(?:nya)?|what(?:'s|\s+is)|calculate)\s+", "");
             mathCandidate = Regex.Replace(mathCandidate, @"[\s?=]+$", "");
             mathCandidate = Regex.Replace(mathCandidate, @"(?:\s+(?:ya|dong|kak|sih|berapa|deh))+$", "");
             mathCandidate = mathCandidate.Trim();
             if (Regex.IsMatch(mathCandidate, @"[0-9]") && Regex.IsMatch(mathCandidate, @"[+\-*/^%]") && Regex.IsMatch(mathCandidate, @"^[\d\s+\-*/^%().,x×÷]+$"))
             {
-                double? value = EvalArithmetic(mathCandidate);
+                double? value = EvalArithmetic(indo ? mathCandidate : Regex.Replace(mathCandidate, @",(?=\d{3}\b)", ""));
                 if (value.HasValue)
                     return new QuickResult { Intent = "math", Text = mathCandidate.Replace("  ", " ") + " = " + Num(value.Value) + "." };
             }

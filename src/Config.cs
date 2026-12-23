@@ -18,6 +18,7 @@ namespace Inky
         public string apiKey { get; set; }
         public bool startAtLogin { get; set; }
         public int maxHistory { get; set; }
+        public string language { get; set; }       // en | id
         public int answerSeconds { get; set; }     // -1 = by length, 0 = stay until closed
         public string answerSide { get; set; }     // right | left
         public string textSize { get; set; }       // small | normal | large
@@ -35,6 +36,7 @@ namespace Inky
             apiKey = "";
             startAtLogin = false;
             maxHistory = 60;
+            language = "en";
             answerSeconds = -1;
             answerSide = "right";
             textSize = "normal";
@@ -119,6 +121,7 @@ namespace Inky
                         cfg.jevFocus = loaded.jevFocus;
                         cfg.startAtLogin = loaded.startAtLogin;
                         cfg.apiKey = loaded.apiKey ?? "";
+                        cfg.language = loaded.language == "id" ? "id" : "en";
                         cfg.answerSeconds = Math.Max(-1, loaded.answerSeconds);
                         cfg.answerSide = loaded.answerSide == "left" ? "left" : "right";
                         cfg.textSize = loaded.textSize ?? "normal";

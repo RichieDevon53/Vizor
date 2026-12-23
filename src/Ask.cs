@@ -42,7 +42,7 @@ namespace Inky
         {
             CancelAsk();
             Ask a = new Ask { Query = query, Shot = withShot, Area = Screen.FromPoint(Visible ? new Point(Left + Width / 2, Top + 8) : Cursor.Position).WorkingArea };
-            a.Status = withShot != null ? "Melihat layar" : "Berpikir";
+            a.Status = withShot != null ? Lang.T("Looking at your screen") : Lang.T("Thinking");
             current = a;
             Point from = Visible ? PointToScreen(new Point((int)(MarkRect().X + MarkRect().Width / 2), (int)(MarkRect().Y + MarkRect().Height / 2))) : InkWindow.Landing(a.Area);
             input.Text = "";
@@ -73,13 +73,13 @@ namespace Inky
                 if (local != null)
                 {
                     a.Text.Append(local.Text);
-                    Complete(a, "lokal", 0, "local");
+                    Complete(a, Lang.T("local"), 0, "local");
                     return;
                 }
                 ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
                 if (string.IsNullOrEmpty(apiKey) && ConfigStore.IsOpenCode(cfg.baseUrl))
                 {
-                    Fail(a, "API key OpenCode belum ada. Isi di Pengaturan, atau login lewat `opencode auth login`.");
+                    Fail(a, Lang.T("No OpenCode API key found. Add one in Settings, or sign in with `opencode auth login`."));
                     return;
                 }
                 string model = cfg.model;
@@ -99,15 +99,16 @@ namespace Inky
                     Sync(a);
                 }, ct, a.Shot != null ? "low" : null);
                 if (ct.IsCancellationRequested) return;
-                if (a.Text.ToString().Trim().Length == 0) { Fail(a, "Model tidak mengirim jawaban. Coba lagi, atau ganti model di Pengaturan."); return; }
+                if (a.Text.ToString().Trim().Length == 0) { Fail(a, Lang.T("The model sent no answer. Try again, or pick another model in Settings.")); return; }
                 Complete(a, res.Model + "  " + Seconds(res.Ms), res.Ms, res.Model);
             }
             catch (Exception ex)
             {
                 if (ct.IsCancellationRequested) return;
                 Log("ask failed: " + ex.GetType().Name);
-                if (ex is HttpRequestException) Fail(a, "Tidak bisa terhubung ke server model. Cek internet atau alamat API, lalu coba lagi.");
-                else if (ex is OperationCanceledException) Fail(a, "Model terlalu lama merespons. Coba lagi, atau ganti model di Pengaturan.");
+                if (ex is HttpRequestException) Fail(a, Lang.T("Could not reach the model server. Check your connection or the API address, then try again."));
+                else if (ex is TimeoutException && a.Text.Length > 0) Fail(a, Lang.T("The model stopped partway through. Try again, or pick another model in Settings."));
+                else if (ex is TimeoutException || ex is OperationCanceledException) Fail(a, Lang.T("The model took too long to respond. Try again, or pick another model in Settings."));
                 else Fail(a, ex.Message);
             }
         }
@@ -126,7 +127,7 @@ namespace Inky
                     Rectangle r = ScreenShot.CropFor(f, a.Shot.Size);
                     Log("jev focus visible=" + f.Visible.ToString("0.00") + " conf=" + f.Confidence.ToString("0.00") + " ms=" + f.Ms + " crop=" + (r.IsEmpty ? "none" : r.Width + "x" + r.Height));
                     if (r.IsEmpty || ct.IsCancellationRequested) return null;
-                    a.Status = "Membaca detail";
+                    a.Status = Lang.T("Reading the details");
                     if (a.Landed && current == a) ink.SetStatus(a.Status);
                     return a.Shot.Crop(r);
                 }
@@ -145,7 +146,7 @@ namespace Inky
             a.Done = true;
             a.Meta = meta;
             if (a.Shot != null) AddTurn(a.Shot.Turns, a.Query, text);
-            AddTurn(recent, a.Shot != null ? a.Query + " [tentang screenshot layar]" : a.Query, text);
+            AddTurn(recent, a.Shot != null ? a.Query + " [about a screenshot]" : a.Query, text);
             SaveHistoryEntry(a.Query, a.Shot != null ? "screen" : (model == "local" ? "local" : "model"), model, text, ms);
             Sync(a);
         }
@@ -172,17 +173,17 @@ namespace Inky
             if (!a.Done)
             {
                 ink.SetText(a.Text.ToString());
-                if (ink.Active && !stopShown) { stopShown = true; ink.SetActions("Berhenti", (Action)StopAsk); }
+                if (ink.Active && !stopShown) { stopShown = true; ink.SetActions(Lang.T("Stop"), (Action)StopAsk); }
                 return;
             }
             stopShown = false;
             if (a.Error != null)
             {
                 string got = a.Text.Length > 0 ? a.Text + "\n\n" : "";
-                ink.Finish(got + "**Gagal menjawab**\n" + a.Error, "");
-                ink.SetActions("Coba lagi", (Action)delegate { StartAsk(a.Query, a.Shot); },
-                    "Pengaturan", (Action)delegate { ShowPalette(); OpenSettings(); },
-                    "Tutup", (Action)CloseInk);
+                ink.Finish(got + Lang.T("**Could not answer**\n") + a.Error, "");
+                ink.SetActions(Lang.T("Try again"), (Action)delegate { StartAsk(a.Query, a.Shot); },
+                    Lang.T("Settings"), (Action)delegate { ShowPalette(); OpenSettings(); },
+                    Lang.T("Close"), (Action)CloseInk);
                 return;
             }
             ShowDone(a.Text.ToString(), a.Meta, a.Shot);
@@ -193,9 +194,9 @@ namespace Inky
         void ShowDone(string text, string meta, ScreenShot withShot)
         {
             ink.Finish(text, meta);
-            ink.SetActions("Salin", (Action)delegate { CopyAnswer(text); },
-                "Tanya lagi", (Action)delegate { AttachShot(withShot); ShowPalette(); },
-                "Tutup", (Action)CloseInk);
+            ink.SetActions(Lang.T("Copy"), (Action)delegate { CopyAnswer(text); },
+                Lang.T("Follow up"), (Action)delegate { AttachShot(withShot); ShowPalette(); },
+                Lang.T("Close"), (Action)CloseInk);
             ink.LeaveAfter(cfg.answerSeconds);
         }
 
@@ -205,7 +206,7 @@ namespace Inky
             stopShown = false;
             CancelAsk();
             if (a == null || a.Text.Length == 0) { ink.Dismiss(false); return; }
-            ShowDone(a.Text.ToString(), "dihentikan", a.Shot);
+            ShowDone(a.Text.ToString(), Lang.T("stopped"), a.Shot);
         }
 
         void CloseInk()
@@ -219,10 +220,10 @@ namespace Inky
         {
             bool ok = true;
             try { Clipboard.SetText(text); } catch { ok = false; }
-            ink.Relabel(0, ok ? "Tersalin" : "Gagal menyalin");
+            ink.Relabel(0, ok ? Lang.T("Copied") : Lang.T("Copy failed"));
             Timer t = new Timer();
             t.Interval = 1300;
-            t.Tick += delegate { t.Stop(); t.Dispose(); if (!ink.IsDisposed) ink.Relabel(0, "Salin"); };
+            t.Tick += delegate { t.Stop(); t.Dispose(); if (!ink.IsDisposed) ink.Relabel(0, Lang.T("Copy")); };
             t.Start();
         }
 
@@ -261,8 +262,8 @@ namespace Inky
             {
                 Log("capture failed: " + ex.GetType().Name);
                 ink.Begin(Screen.FromPoint(Cursor.Position).WorkingArea, "");
-                ink.Finish("**Layar tidak bisa diambil**\nCoba lagi. Aplikasi yang dilindungi kadang memblokir screenshot.", "");
-                ink.SetActions("Coba lagi", (Action)AskAboutScreen, "Tutup", (Action)CloseInk);
+                ink.Finish(Lang.T("**Could not capture the screen**\nTry again. Protected apps sometimes block screenshots."), "");
+                ink.SetActions(Lang.T("Try again"), (Action)AskAboutScreen, Lang.T("Close"), (Action)CloseInk);
                 return;
             }
             ShowPalette();

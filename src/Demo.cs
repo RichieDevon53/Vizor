@@ -12,13 +12,14 @@ namespace Inky
        "live" states make a real request: --ask <question> [--image <screenshot>]. */
     public partial class PaletteForm
     {
-        public static string DemoAsk, DemoImage;
+        public static string DemoAsk, DemoImage, DemoLang;
 
-        const string Sample = "Ada **dua probe** dengan tugas berbeda:\n\n- **Liveness** mengecek apakah proses masih hidup. Kalau gagal, container **di-restart**.\n- **Readiness** mengecek apakah app siap menerima trafik. Kalau gagal, pod *dikeluarkan dari service* tanpa restart.\n\n## Contoh\n```yaml\nlivenessProbe:\n  httpGet: { path: /healthz, port: 4000 }\n```\n1. Cek database hanya di `readiness`.\n2. Beri jeda awal lewat `initialDelaySeconds`.";
+        const string Sample = "There are **two probes** with different jobs:\n\n- **Liveness** checks whether the process is still alive. If it fails, the container is **restarted**.\n- **Readiness** checks whether the app can take traffic. If it fails, the pod is *removed from the service* without a restart.\n\n## Example\n```yaml\nlivenessProbe:\n  httpGet: { path: /healthz, port: 4000 }\n```\n1. Check the database only in `readiness`.\n2. Allow startup time with `initialDelaySeconds`.";
 
         public void RunDemo()
         {
             string st = DemoState;
+            if (DemoLang != null) { cfg.language = DemoLang; ApplyLook(); }
             if (st.StartsWith("ink") || st.StartsWith("live")) { DemoInk(st); return; }
             if (st == "screen") using (Bitmap b = Backdrop(1920, 1080)) AttachShot(ScreenShot.From(new Bitmap(b)));
             ShowPalette();
@@ -40,7 +41,7 @@ namespace Inky
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             if (st.StartsWith("live"))
             {
-                StartAsk(DemoAsk ?? "jelaskan beda TCP dan UDP, singkat", DemoImage != null ? ScreenShot.From(new Bitmap(DemoImage)) : null);
+                StartAsk(DemoAsk ?? "explain TCP vs UDP briefly", DemoImage != null ? ScreenShot.From(new Bitmap(DemoImage)) : null);
                 int n = 0;
                 Timer w = new Timer();
                 w.Interval = 700;
@@ -55,7 +56,7 @@ namespace Inky
                 ink.Hold = delegate { return hold; };
                 ink.Begin(wa, "");
                 cfg.answerSeconds = 2;
-                ShowDone("Jawaban singkat.", "", null);
+                ShowDone("A short answer.", "", null);
                 double t0 = Motion.NowMs;
                 Timer probe = new Timer();
                 probe.Interval = 500;
@@ -69,9 +70,9 @@ namespace Inky
                 probe.Start();
                 return;
             }
-            ink.Begin(wa, "Berpikir");
-            ink.SetActions("Berhenti", (Action)delegate { });
-            if (st == "inkerror") { After(500, delegate { ink.Finish("**Gagal menjawab**\nTidak bisa terhubung ke server model. Cek internet atau alamat API, lalu coba lagi.", ""); ink.SetActions("Coba lagi", (Action)delegate { }, "Pengaturan", (Action)delegate { }, "Tutup", (Action)delegate { }); }); After(2200, delegate { Shot(0); Quit(); }); return; }
+            ink.Begin(wa, Lang.T("Thinking"));
+            ink.SetActions(Lang.T("Stop"), (Action)delegate { });
+            if (st == "inkerror") { After(500, delegate { ink.Finish(Lang.T("**Could not answer**\n") + Lang.T("Could not reach the model server. Check your connection or the API address, then try again."), ""); ink.SetActions(Lang.T("Try again"), (Action)delegate { }, Lang.T("Settings"), (Action)delegate { }, Lang.T("Close"), (Action)delegate { }); }); After(2200, delegate { Shot(0); Quit(); }); return; }
             string text = Sample;
             if (st == "inklong") for (int i = 0; i < 4; i++) text += "\n\n" + Sample;
             int pos = 0;
@@ -95,7 +96,7 @@ namespace Inky
             {
                 g.Clear(Color.FromArgb(38, 42, 50));
                 g.FillRectangle(Brushes.White, 0, 0, w, h / 2);
-                using (Font f = new Font("Segoe UI", 10f)) for (int y = 8; y < h; y += 26) g.DrawString("teks aplikasi lain di belakang jawaban, baris " + y + " lorem ipsum dolor sit amet", f, y < h / 2 ? Brushes.DimGray : Brushes.Silver, 6, y);
+                using (Font f = new Font("Segoe UI", 10f)) for (int y = 8; y < h; y += 26) g.DrawString("text from another app behind the answer, line " + y + " lorem ipsum dolor sit amet", f, y < h / 2 ? Brushes.DimGray : Brushes.Silver, 6, y);
             }
             return b;
         }

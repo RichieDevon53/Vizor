@@ -63,7 +63,8 @@ namespace Inky
         Label lblSetTitle, lblShortcut, lblScreenShortcut, lblModel, lblScreenModel, lblApi, lblBaseUrl;
         TextBox txtShortcut, txtScreenShortcut, txtApiKey, txtBaseUrl;
         ModelPicker cmbModel, cmbScreenModel, pickLeave, pickSide, pickSize, pickMotion;
-        Label lblLeave, lblSide, lblSize, lblMotion;
+        Label lblLeave, lblSide, lblSize, lblMotion, lblLang;
+        ModelPicker pickLang;
         Dictionary<TextBox, FieldBox> fieldHosts = new Dictionary<TextBox, FieldBox>();
         ToggleControl togJev, togLogin;
         SoftButton btnCloseSettings, btnSave, btnRefreshModels, btnClearKey;
@@ -156,7 +157,7 @@ namespace Inky
 
         void SetCue()
         {
-            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, hasShot ? "Tanya soal layar ini" : "Tanya apa saja"); } catch { }
+            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, hasShot ? Lang.T("Ask about this screen") : Lang.T("Ask anything")); } catch { }
         }
 
         void BuildHeader()
@@ -178,7 +179,7 @@ namespace Inky
             {
                 SetCue();
             };
-            input.AccessibleName = "Pertanyaan";
+            input.AccessibleName = Lang.T("Question");
             header.Controls.Add(input);
 
             thumb = new ThumbControl();
@@ -213,11 +214,11 @@ namespace Inky
             lblRecent.ForeColor = Theme.Dim;
             lblRecent.Font = Theme.Font(8.25f, FontStyle.Regular);
             lblRecent.TextAlign = ContentAlignment.MiddleLeft;
-            lblRecent.Text = "Riwayat terakhir";
+            lblRecent.Text = Lang.T("Recent");
             lblRecent.UseMnemonic = false;
             panelHome.Controls.Add(lblRecent);
 
-            btnClearHistory = FlatButton("Bersihkan", delegate { if (hasShot) { AttachShot(null); RenderHome(); LayoutHeader(); LayoutActive(); input.Focus(); } else ClearHistory(); });
+            btnClearHistory = FlatButton(Lang.T("Clear"), delegate { if (hasShot) { AttachShot(null); RenderHome(); LayoutHeader(); LayoutActive(); input.Focus(); } else ClearHistory(); });
             btnClearHistory.Quiet = true;
             btnClearHistory.Font = Theme.Font(8f, FontStyle.Regular);
             panelHome.Controls.Add(btnClearHistory);
@@ -228,7 +229,7 @@ namespace Inky
             homeEmpty.ForeColor = Theme.Dim;
             homeEmpty.Font = Theme.Font(8.5f, FontStyle.Regular);
             homeEmpty.UseMnemonic = false;
-            homeEmpty.Text = "Belum ada riwayat. Jawaban akan ditulis di pojok kanan bawah layar.";
+            homeEmpty.Text = Lang.T("Nothing here yet. Answers are written in the corner of your screen.");
             panelHome.Controls.Add(homeEmpty);
         }
 
@@ -243,45 +244,46 @@ namespace Inky
             lblSetTitle.BackColor = Theme.Bg;
             lblSetTitle.ForeColor = Theme.TextCol;
             lblSetTitle.Font = Theme.Font(9.25f, FontStyle.Bold);
-            lblSetTitle.Text = "Pengaturan";
+            lblSetTitle.Text = Lang.T("Settings");
             lblSetTitle.TextAlign = ContentAlignment.MiddleLeft;
             panelSettings.Controls.Add(lblSetTitle);
 
-            btnCloseSettings = FlatButton("Tutup", delegate { CloseSettings(); });
+            btnCloseSettings = FlatButton(Lang.T("Close"), delegate { CloseSettings(); });
             btnCloseSettings.Quiet = true;
             btnCloseSettings.Font = Theme.Font(8f, FontStyle.Regular);
             panelSettings.Controls.Add(btnCloseSettings);
 
-            lblShortcut = MakeFieldLabel("Shortcut tanya");
+            lblShortcut = MakeFieldLabel(Lang.T("Ask shortcut"));
             panelSettings.Controls.Add(lblShortcut);
             txtShortcut = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtShortcut]);
 
-            lblScreenShortcut = MakeFieldLabel("Shortcut tanya soal layar");
+            lblScreenShortcut = MakeFieldLabel(Lang.T("Ask about screen shortcut"));
             panelSettings.Controls.Add(lblScreenShortcut);
             txtScreenShortcut = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtScreenShortcut]);
 
-            lblModel = MakeFieldLabel("Model jawaban");
+            lblModel = MakeFieldLabel(Lang.T("Answer model"));
             panelSettings.Controls.Add(lblModel);
             cmbModel = new ModelPicker();
             panelSettings.Controls.Add(cmbModel);
 
-            lblScreenModel = MakeFieldLabel("Model untuk layar (bisa baca gambar)");
+            lblScreenModel = MakeFieldLabel(Lang.T("Screen model (must read images)"));
             panelSettings.Controls.Add(lblScreenModel);
             cmbScreenModel = new ModelPicker();
             panelSettings.Controls.Add(cmbScreenModel);
 
-            lblLeave = MakeFieldLabel("Jawaban hilang setelah"); pickLeave = new ModelPicker();
-            lblSide = MakeFieldLabel("Posisi jawaban"); pickSide = new ModelPicker();
-            lblSize = MakeFieldLabel("Ukuran teks jawaban"); pickSize = new ModelPicker();
-            lblMotion = MakeFieldLabel("Animasi"); pickMotion = new ModelPicker();
-            panelSettings.Controls.AddRange(new Control[] { lblLeave, pickLeave, lblSide, pickSide, lblSize, pickSize, lblMotion, pickMotion });
+            lblLeave = MakeFieldLabel(Lang.T("Answers fade after")); pickLeave = new ModelPicker();
+            lblSide = MakeFieldLabel(Lang.T("Answer position")); pickSide = new ModelPicker();
+            lblSize = MakeFieldLabel(Lang.T("Answer text size")); pickSize = new ModelPicker();
+            lblMotion = MakeFieldLabel(Lang.T("Animation")); pickMotion = new ModelPicker();
+            lblLang = MakeFieldLabel(Lang.T("Language")); pickLang = new ModelPicker();
+            panelSettings.Controls.AddRange(new Control[] { lblLang, pickLang, lblLeave, pickLeave, lblSide, pickSide, lblSize, pickSize, lblMotion, pickMotion });
 
-            togJev = new ToggleControl(); togJev.Caption = "Perbesar bagian layar yang ditanyakan (Jev)"; panelSettings.Controls.Add(togJev);
-            togLogin = new ToggleControl(); togLogin.Caption = "Mulai otomatis saat login"; panelSettings.Controls.Add(togLogin);
+            togJev = new ToggleControl(); togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)"); panelSettings.Controls.Add(togJev);
+            togLogin = new ToggleControl(); togLogin.Caption = Lang.T("Start at login"); panelSettings.Controls.Add(togLogin);
 
-            lblBaseUrl = MakeFieldLabel("Alamat API (kompatibel OpenAI)");
+            lblBaseUrl = MakeFieldLabel(Lang.T("API address (OpenAI-compatible)"));
             panelSettings.Controls.Add(lblBaseUrl);
             txtBaseUrl = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtBaseUrl]);
@@ -293,14 +295,14 @@ namespace Inky
             txtApiKey.TextChanged += delegate { }; 
             panelSettings.Controls.Add(fieldHosts[txtApiKey]);
 
-            btnSave = FlatButton("Simpan", delegate { SaveSettings(); });
+            btnSave = FlatButton(Lang.T("Save"), delegate { SaveSettings(); });
             btnSave.Primary = true;
             panelSettings.Controls.Add(btnSave);
 
-            btnRefreshModels = FlatButton("Muat ulang model", async delegate { await RefreshModels(); });
+            btnRefreshModels = FlatButton(Lang.T("Reload models"), async delegate { await RefreshModels(); });
             panelSettings.Controls.Add(btnRefreshModels);
 
-            btnClearKey = FlatButton("Hapus key tersimpan", delegate { ClearStoredKey(); });
+            btnClearKey = FlatButton(Lang.T("Remove saved key"), delegate { ClearStoredKey(); });
             panelSettings.Controls.Add(btnClearKey);
 
             statusLbl = new Label();
@@ -423,9 +425,9 @@ namespace Inky
             int W = Width - padX * 2;
             int y = Theme.P(11);
             lblRecent.SetBounds(padX - Theme.P(2), y, Theme.P(240), Theme.P(22));
-            lblRecent.Text = hasShot ? "Layar ini baru dikirim setelah kamu menekan Enter" : "Riwayat terakhir";
+            lblRecent.Text = hasShot ? Lang.T("This screen is only sent when you press Enter") : Lang.T("Recent");
             lblRecent.Width = Theme.P(420);
-            btnClearHistory.Text = hasShot ? "Lepas layar" : "Bersihkan";
+            btnClearHistory.Text = hasShot ? Lang.T("Remove screen") : Lang.T("Clear");
             btnClearHistory.Visible = hasShot || history.Count > 0;
             int chw = btnClearHistory.MeasureWidth(Theme.P(10));
             btnClearHistory.SetBounds(Width - padX - chw + Theme.P(6), y, chw, Theme.P(24));
@@ -460,9 +462,12 @@ namespace Inky
         {
             int padX = Theme.P(18), gap = Theme.P(14), w = (Width - padX * 2 - gap) / 2;
             la.SetBounds(padX, y, w, Theme.P(15));
-            lb.SetBounds(padX + w + gap, y, w, Theme.P(15));
             a.SetBounds(padX, y + Theme.P(18), w, Theme.P(28));
-            b.SetBounds(padX + w + gap, y + Theme.P(18), w, Theme.P(28));
+            if (b != null)
+            {
+                lb.SetBounds(padX + w + gap, y, w, Theme.P(15));
+                b.SetBounds(padX + w + gap, y + Theme.P(18), w, Theme.P(28));
+            }
             return y + Theme.P(18 + 28 + 11);
         }
 
@@ -481,6 +486,7 @@ namespace Inky
             y = FieldRow(y, lblLeave, pickLeave, lblSide, pickSide);
             y = FieldRow(y, lblSize, pickSize, lblMotion, pickMotion);
             y = FieldRow(y, lblBaseUrl, fieldHosts[txtBaseUrl], lblApi, fieldHosts[txtApiKey]);
+            y = FieldRow(y, lblLang, pickLang, null, null);
 
             int tx = padX;
             y += Theme.P(2);
@@ -661,11 +667,11 @@ namespace Inky
             uint mods, vk;
             if (!ParseShortcut(accel, out mods, out vk))
             {
-                error = "Format shortcut tidak dikenali: " + accel;
+                error = Lang.T("Shortcut not recognised: ") + accel;
                 return false;
             }
             bool ok = RegisterHotKey(Handle, id, mods, vk);
-            if (!ok) error = "Shortcut " + PrettyShortcut(accel) + " gagal didaftarkan (mungkin dipakai aplikasi lain).";
+            if (!ok) error = "Shortcut " + PrettyShortcut(accel) + Lang.T(" could not be registered. Another app may be using it.");
             Log("hotkey " + id + " register " + accel + " mods=" + mods + " vk=" + vk + " ok=" + ok + " err=" + error);
             return ok;
         }
@@ -789,21 +795,21 @@ namespace Inky
             ToolStripMenuItem title = new ToolStripMenuItem("Inky");
             title.Enabled = false;
             trayMenu.Items.Add(title);
-            ToolStripMenuItem open = new ToolStripMenuItem("Tanya   " + PrettyShortcut(cfg.shortcut));
+            ToolStripMenuItem open = new ToolStripMenuItem(Lang.T("Ask   ") + PrettyShortcut(cfg.shortcut));
             open.Click += delegate { ShowPalette(); };
             trayMenu.Items.Add(open);
-            ToolStripMenuItem monitor = new ToolStripMenuItem("Tanya soal Layar   " + PrettyShortcut(cfg.screenShortcut));
+            ToolStripMenuItem monitor = new ToolStripMenuItem(Lang.T("Ask about screen   ") + PrettyShortcut(cfg.screenShortcut));
             monitor.Click += delegate { AskAboutScreen(); };
             trayMenu.Items.Add(monitor);
-            ToolStripMenuItem settings = new ToolStripMenuItem("Pengaturan…");
+            ToolStripMenuItem settings = new ToolStripMenuItem(Lang.T("Settings…"));
             settings.Click += delegate { ShowPalette(); OpenSettings(); };
             trayMenu.Items.Add(settings);
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            ToolStripMenuItem modelMenu = new ToolStripMenuItem("Model jawaban");
+            ToolStripMenuItem modelMenu = new ToolStripMenuItem(Lang.T("Answer model"));
             if (models.Count == 0)
             {
-                ToolStripMenuItem none = new ToolStripMenuItem("Belum ada model"); none.Enabled = false; modelMenu.DropDownItems.Add(none);
+                ToolStripMenuItem none = new ToolStripMenuItem(Lang.T("No models yet")); none.Enabled = false; modelMenu.DropDownItems.Add(none);
             }
             else
             {
@@ -824,7 +830,7 @@ namespace Inky
             }
             trayMenu.Items.Add(modelMenu);
 
-            ToolStripMenuItem jevItem = new ToolStripMenuItem("Perbesar bagian layar (Jev)");
+            ToolStripMenuItem jevItem = new ToolStripMenuItem(Lang.T("Zoom in on screen details (Jev)"));
             jevItem.Checked = cfg.jevFocus;
             jevItem.Click += delegate(object s, EventArgs e)
             {
@@ -835,7 +841,7 @@ namespace Inky
             };
             trayMenu.Items.Add(jevItem);
 
-            ToolStripMenuItem loginItem = new ToolStripMenuItem("Mulai otomatis saat login");
+            ToolStripMenuItem loginItem = new ToolStripMenuItem(Lang.T("Start at login"));
             loginItem.Checked = cfg.startAtLogin;
             loginItem.Click += delegate
             {
@@ -847,10 +853,10 @@ namespace Inky
             };
             trayMenu.Items.Add(loginItem);
             trayMenu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem quit = new ToolStripMenuItem("Keluar");
+            ToolStripMenuItem quit = new ToolStripMenuItem(Lang.T("Quit"));
             quit.Click += delegate { ExitApp(); };
             trayMenu.Items.Add(quit);
-            tray.Text = "Inky  " + PrettyShortcut(cfg.shortcut) + "  layar " + PrettyShortcut(cfg.screenShortcut);
+            tray.Text = "Inky  " + PrettyShortcut(cfg.shortcut) + Lang.T("  screen ") + PrettyShortcut(cfg.screenShortcut);
             tray.ContextMenuStrip = trayMenu;
         }
 
@@ -954,7 +960,7 @@ namespace Inky
                 HistoryEntry h = history[i];
                 HistoryItem item = new HistoryItem();
                 item.Title = h.query ?? "";
-                string m = h.routeMode == "screen" ? "Layar  " + h.model : (h.model == "local" ? "Lokal" : (h.model ?? ""));
+                string m = h.routeMode == "screen" ? Lang.T("Screen  ") + h.model : (h.model == "local" ? Lang.T("Local") : (h.model ?? ""));
                 item.Meta = m + (h.ms > 0 ? "  " + Seconds(h.ms) : "") + "  " + RelativeTime(h.ts);
                 item.Click += delegate { ShowSaved(h); };
                 historyItems.Add(item);
@@ -1004,15 +1010,16 @@ namespace Inky
             txtScreenShortcut.Text = cfg.screenShortcut;
             cmbModel.SetItems(models, cfg.model);
             cmbScreenModel.SetItems(models, cfg.screenModel);
-            pickLeave.SetChoices(cfg.answerSeconds.ToString(), "-1", "Otomatis, sesuai panjang jawaban", "10", "10 detik", "20", "20 detik", "40", "40 detik", "60", "1 menit", "120", "2 menit", "0", "Jangan hilang sendiri");
-            pickSide.SetChoices(cfg.answerSide, "right", "Kanan bawah", "left", "Kiri bawah");
-            pickSize.SetChoices(cfg.textSize, "small", "Kecil", "normal", "Normal", "large", "Besar");
-            pickMotion.SetChoices(cfg.motion, "normal", "Normal", "fast", "Cepat", "off", "Mati");
+            pickLang.SetChoices(cfg.language, "en", "English", "id", "Bahasa Indonesia");
+            pickLeave.SetChoices(cfg.answerSeconds.ToString(), "-1", Lang.T("Automatic, by answer length"), "10", Lang.T("10 seconds"), "20", Lang.T("20 seconds"), "40", Lang.T("40 seconds"), "60", Lang.T("1 minute"), "120", Lang.T("2 minutes"), "0", Lang.T("Never, keep until closed"));
+            pickSide.SetChoices(cfg.answerSide, "right", Lang.T("Bottom right"), "left", Lang.T("Bottom left"));
+            pickSize.SetChoices(cfg.textSize, "small", Lang.T("Small"), "normal", "Normal", "large", Lang.T("Large"));
+            pickMotion.SetChoices(cfg.motion, "normal", "Normal", "fast", Lang.T("Fast"), "off", Lang.T("Off"));
             togJev.Checked = cfg.jevFocus;
             togLogin.Checked = cfg.startAtLogin;
             txtApiKey.Text = "";
             txtBaseUrl.Text = cfg.baseUrl;
-            string src = apiKeySource == "config" ? "dari pengaturan ini" : apiKeySource == "opencode-auth" ? "dari login OpenCode CLI" : apiKeySource == "env" ? "dari OPENCODE_API_KEY" : "belum ada";
+            string src = apiKeySource == "config" ? Lang.T("saved here") : apiKeySource == "opencode-auth" ? Lang.T("from OpenCode login") : apiKeySource == "env" ? Lang.T("from OPENCODE_API_KEY") : Lang.T("not set");
             lblApi.Text = "API key (" + src + ")";
             btnClearKey.Visible = !string.IsNullOrEmpty(cfg.apiKey);
             txtShortcut.Text = cfg.shortcut;
@@ -1023,13 +1030,42 @@ namespace Inky
 
         void RebuildStatusColor()
         {
-            if (statusLbl.Text == "Tersimpan") statusLbl.ForeColor = Theme.TextCol;
-            else if (statusLbl.Text.StartsWith("Gagal") || statusLbl.Text.StartsWith("Shortcut") || statusLbl.Text.StartsWith("Format")) statusLbl.ForeColor = Theme.TextCol;
+            if (statusLbl.Text.Length > 0) statusLbl.ForeColor = Theme.TextCol;
             else statusLbl.ForeColor = Theme.Dim;
+        }
+
+        /* Re-labels controls that already exist after the language changes. */
+        void ApplyTexts()
+        {
+            if (statusLbl == null) return; // still being built; controls read Lang themselves
+            lblSetTitle.Text = Lang.T("Settings");
+            btnCloseSettings.Text = Lang.T("Close");
+            lblShortcut.Text = Lang.T("Ask shortcut");
+            lblScreenShortcut.Text = Lang.T("Ask about screen shortcut");
+            lblModel.Text = Lang.T("Answer model");
+            lblScreenModel.Text = Lang.T("Screen model (must read images)");
+            lblLeave.Text = Lang.T("Answers fade after");
+            lblSide.Text = Lang.T("Answer position");
+            lblSize.Text = Lang.T("Answer text size");
+            lblMotion.Text = Lang.T("Animation");
+            lblLang.Text = Lang.T("Language");
+            lblBaseUrl.Text = Lang.T("API address (OpenAI-compatible)");
+            btnSave.Text = Lang.T("Save");
+            btnRefreshModels.Text = Lang.T("Reload models");
+            btnClearKey.Text = Lang.T("Remove saved key");
+            homeEmpty.Text = Lang.T("Nothing here yet. Answers are written in the corner of your screen.");
+            togJev.Caption = Lang.T("Zoom in on the part you ask about (Jev)");
+            togLogin.Caption = Lang.T("Start at login");
+            togJev.Invalidate(); togLogin.Invalidate();
+            input.AccessibleName = Lang.T("Question");
+            thumb.AccessibleName = Lang.T("Attached screenshot");
+            SetCue();
         }
 
         void ApplyLook()
         {
+            Lang.Indonesian = cfg.language == "id";
+            ApplyTexts();
             Motion.Off = cfg.motion == "off";
             Motion.Pace = cfg.motion == "fast" ? 1.8 : 1;
             InkWindow.OnLeft = cfg.answerSide == "left";
@@ -1066,6 +1102,7 @@ namespace Inky
             if (cmbScreenModel.SelectedId.Length > 0) cfg.screenModel = cmbScreenModel.SelectedId;
             int.TryParse(pickLeave.SelectedId, out leave);
             cfg.answerSeconds = leave;
+            cfg.language = pickLang.SelectedId;
             cfg.answerSide = pickSide.SelectedId;
             cfg.textSize = pickSize.SelectedId;
             cfg.motion = pickMotion.SelectedId;
@@ -1081,7 +1118,7 @@ namespace Inky
             LayoutHeader();
             RebuildTrayMenu();
             PopulateSettings();
-            statusLbl.Text = "Tersimpan";
+            statusLbl.Text = Lang.T("Saved");
             statusLbl.ForeColor = Theme.TextCol;
             LayoutActive();
         }
@@ -1092,14 +1129,14 @@ namespace Inky
             ConfigStore.SaveConfig(cfg);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
             PopulateSettings();
-            statusLbl.Text = "API key tersimpan dihapus";
+            statusLbl.Text = Lang.T("Saved API key removed");
             statusLbl.ForeColor = Theme.TextCol;
             LayoutActive();
         }
 
         async Task RefreshModels()
         {
-            statusLbl.Text = "Memuat daftar model…";
+            statusLbl.Text = Lang.T("Loading models…");
             statusLbl.ForeColor = Theme.Dim;
             try
             {
@@ -1110,12 +1147,12 @@ namespace Inky
                     ConfigStore.SaveModelCache(models);
                     RebuildTrayMenu();
                     PopulateSettings();
-                    statusLbl.Text = models.Count + " model dimuat";
+                    statusLbl.Text = models.Count + Lang.T(" models loaded");
                     statusLbl.ForeColor = Theme.TextCol;
                 }
                 else
                 {
-                    statusLbl.Text = "Gagal memuat model";
+                    statusLbl.Text = Lang.T("Could not load models");
                     statusLbl.ForeColor = Theme.TextCol;
                 }
             }
@@ -1161,10 +1198,10 @@ namespace Inky
             try { t = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(ts).ToLocalTime(); }
             catch { return ""; }
             TimeSpan diff = DateTime.Now - t;
-            if (diff.TotalSeconds < 60) return "baru saja";
-            if (diff.TotalMinutes < 60) return ((int)diff.TotalMinutes) + " mnt lalu";
-            if (diff.TotalHours < 24) return ((int)diff.TotalHours) + " jam lalu";
-            return t.ToString("d MMM", new System.Globalization.CultureInfo("id-ID"));
+            if (diff.TotalSeconds < 60) return Lang.T("just now");
+            if (diff.TotalMinutes < 60) return ((int)diff.TotalMinutes) + Lang.T(" min ago");
+            if (diff.TotalHours < 24) return ((int)diff.TotalHours) + Lang.T(" h ago");
+            return t.ToString("d MMM", new System.Globalization.CultureInfo(Lang.Indonesian ? "id-ID" : "en-GB"));
         }
 
         void SaveHistoryEntry(string query, string routeMode, string model, string answerStr, long ms)

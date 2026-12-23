@@ -24,6 +24,7 @@ namespace Inky
                     if (a == "--demo" && i + 1 < args.Length) PaletteForm.DemoState = args[++i];
                     if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];
                     if (a == "--ask" && i + 1 < args.Length) PaletteForm.DemoAsk = args[++i];
+                    if (a == "--lang" && i + 1 < args.Length) PaletteForm.DemoLang = args[++i];
                     if (a == "--image" && i + 1 < args.Length) PaletteForm.DemoImage = args[++i];
                 }
             }

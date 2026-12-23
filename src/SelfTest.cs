@@ -17,51 +17,33 @@ namespace Inky
         {
             DateTime fixedUtc = new DateTime(2026, 12, 15, 12, 40, 5, DateTimeKind.Utc); // 19:40:05 WIB
 
-            QuickResult r = QuickAnswers.AnswerLocal("halo", fixedUtc);
-            Check(r != null && r.Intent == "greeting" && r.Text.Contains("Selamat malam"), "greeting");
-
-            r = QuickAnswers.AnswerLocal("terima kasih!", fixedUtc);
-            Check(r != null && r.Intent == "greeting", "thanks");
-
-            r = QuickAnswers.AnswerLocal("sekarang jam berapa?", fixedUtc);
-            Check(r != null && r.Text.Contains("19:40:05 WIB"), "time WIB");
-
-            r = QuickAnswers.AnswerLocal("hari ini tanggal berapa?", fixedUtc);
-            Check(r != null && r.Text.Contains("Selasa, 15 Desember 2026"), "date Indonesia");
-
-            r = QuickAnswers.AnswerLocal("12 * 8 berapa?", fixedUtc);
-            Check(r != null && r.Text == "12 * 8 = 96.", "arithmetic");
-
-            r = QuickAnswers.AnswerLocal("berapa 15% dari 200000", fixedUtc);
-            Check(r != null && r.Text == "15% dari 200.000 = 30.000.", "percent");
-
-            double? v = QuickAnswers.EvalArithmetic("2 + 3 * 4");
-            Check(v.HasValue && Math.Abs(v.Value - 14) < 1e-9, "eval precedence");
+            QuickAnswers.Zone = TimeZoneInfo.CreateCustomTimeZone("t", TimeSpan.FromHours(7), "t", "t");
+            Func<string, string> ask = delegate(string s) { QuickResult r = QuickAnswers.AnswerInstant(s, fixedUtc); return r == null ? null : r.Text; };
+            Check(ask("what time is it?") == "It's 19:40:05 (Tuesday, December 15, 2026).", "time, English");
+            Check(ask("sekarang jam berapa?") == "Sekarang 19:40:05 (Selasa, 15 Desember 2026).", "time, Indonesian");
+            Check(ask("what day is it today?") == "Today is Tuesday, December 15, 2026.", "date, English");
+            Check(ask("hari ini tanggal berapa?") == "Hari ini Selasa, 15 Desember 2026.", "date, Indonesian");
+            Check(ask("what is 15% of 200,000?") == "15% of 200,000 = 30,000.", "percent, English");
+            Check(ask("berapa 15% dari 200.000") == "15% dari 200.000 = 30.000.", "percent, Indonesian");
+            Check(ask("10 km to m") == "10 km = 10,000 m.", "unit, English");
+            Check(ask("10 km ke m") == "10 km = 10.000 m.", "unit, Indonesian");
+            Check(ask("100 f to c") == "100°F = 37.777778°C.", "temperature");
+            Check(ask("12 * 8") == "12 * 8 = 96.", "arithmetic");
+            Check(ask("1,000 * 2") == "1,000 * 2 = 2,000.", "arithmetic with English thousands");
+            Check(QuickAnswers.EvalArithmetic("2 + 3 * 4") == 14, "operator precedence");
             Check(QuickAnswers.EvalArithmetic("process.exit()") == null, "eval rejects code");
+            foreach (string real in new string[] { "jam berapa toko di bandung buka?", "what time is it in Tokyo?", "tes koneksi redis gimana", "what is the capital of Indonesia?", "besok" })
+                Check(ask(real) == null, "goes to the model: " + real);
 
-            r = QuickAnswers.AnswerLocal("10 km ke m", fixedUtc);
-            Check(r != null && r.Text.Contains("10.000 m"), "unit km->m");
-
-            r = QuickAnswers.AnswerLocal("5 kg berapa gram", fixedUtc);
-            Check(r != null && r.Text.Contains("5.000 g"), "unit kg->g");
-
-            r = QuickAnswers.AnswerLocal("100 f ke c", fixedUtc);
-            Check(r != null && r.Text.Contains("37,777778"), "unit F->C");
-
-            Check(QuickAnswers.AnswerLocal("apa ibu kota indonesia?", fixedUtc) == null, "non-local returns null");
-            Check(QuickAnswers.AnswerLocal("besok", fixedUtc) == null, "besok returns null");
+            Lang.Indonesian = true;
+            Check(Lang.T("Save") == "Simpan" && Lang.T("not translated") == "not translated", "Indonesian with English fallback");
+            Lang.Indonesian = false;
+            Check(Lang.T("Save") == "Save" && new AppConfig().language == "en", "English by default");
 
             uint mods, vk;
             Check(PaletteForm.ParseShortcut("CommandOrControl+Alt+Space", out mods, out vk) && mods == 3 && vk == 0x20, "shortcut parse");
             Check(!PaletteForm.ParseShortcut("Bogus+Key", out mods, out vk), "shortcut reject invalid");
             Check(PaletteForm.PrettyShortcut("CommandOrControl+Alt+Space") == "Ctrl+Alt+Space", "pretty shortcut");
-
-            Check(QuickAnswers.AnswerInstant("jam berapa?", fixedUtc) != null, "instant time");
-            Check(QuickAnswers.AnswerInstant("jam berapa toko di bandung buka?", fixedUtc) == null, "time inside a real question goes to model");
-            Check(QuickAnswers.AnswerInstant("tes koneksi redis gimana", fixedUtc) == null, "greeting-like question goes to model");
-            Check(QuickAnswers.AnswerInstant("berapa 15% dari 200000", fixedUtc) != null, "instant percent");
-            Check(QuickAnswers.AnswerInstant("12 * 8", fixedUtc) != null, "instant arithmetic");
-            Check(QuickAnswers.AnswerInstant("10 km ke m", fixedUtc) != null, "instant unit");
 
             List<Turn> turns = new List<Turn>();
             turns.Add(new Turn("user", "halo"));
