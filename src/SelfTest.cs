@@ -118,6 +118,8 @@ namespace Vizor
             for (int i = 0; i < 300; i++) many.Add(new ModelInfo { id = "m" + i, name = "Model " + i, free = i % 100 == 0 });
             Check(ModelInfo.Shortlist(many, "").Count == 3 && ModelInfo.Shortlist(many, "m29").Count == 11 && ModelInfo.Shortlist(many, "model").Count == 40, "long model lists show free ones, then search");
 
+            Deck.Tests.Run(Check);
+
             Console.WriteLine("RESULT pass=" + pass + " fail=" + fail);
             return fail == 0 ? 0 : 1;
         }

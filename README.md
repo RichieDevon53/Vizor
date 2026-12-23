@@ -20,6 +20,19 @@ A native tray app (.NET Framework WinForms): one exe, no dependencies.
 - Click an item under Recent to reopen its answer.
 - Simple time, date, arithmetic, and unit questions are answered instantly without AI.
 
+## Widget
+
+A small panel that stays on the desktop. Drag its header to move it, click the header to fold it. It never takes the keyboard.
+
+- **Sessions:** what each [Hermes](https://hermes-agent.nousresearch.com) session is doing, with cards to answer approvals and questions.
+- **Today:** what you worked on today, newest first.
+- **MoM:** short minutes of each finished meeting, also written to a Markdown file. Private meetings stay covered until you click them, and go to a separate file.
+- **Jobs:** the recorder, its queue, scheduled Hermes jobs, background processes, and what the LiteLLM key has spent. A red dot on the tab means something failed.
+
+Today, MoM, and the recorder controls need Iris, a separate local recorder. Point to it in `%APPDATA%\vizor\deck.json` with `iris` (its folder) and `python` (its `pythonw.exe`). Vizor never starts a recording by itself: only **Start Iris** does, and recording ends when Vizor quits.
+
+The widget is left out of screen sharing and screenshots. Change that in the tray menu.
+
 ## Getting started
 
 Requires Windows 10 or 11 with .NET Framework 4.x.
@@ -60,6 +73,7 @@ Shortcuts, provider, answer and screen models, how long answers stay, position (
 ```bat
 Vizor.exe --selftest > result.txt
 Vizor.exe --demo answer --shot C:\path\answer.png
+Vizor.exe --deck C:\path\widget.png oblivion
 ```
 
 Demo states: `home`, `screen`, `settings`, `lens`, `answer`, `answerlong`, `answererror`, `answerfade`, `point`, and `live` (sends a real request; use `--ask` and `--image`). Add `--lang id` for Indonesian, or `--theme elite` for another palette.

@@ -28,6 +28,16 @@ src\LayeredForm.cs
 src\AnswerLayout.cs
 src\AnswerWindow.cs
 src\PointWindow.cs
+src\deck\Model.cs
+src\deck\Gateway.cs
+src\deck\Kit.cs
+src\deck\Helios.cs
+src\deck\Iris.cs
+src\deck\Hud.cs
+src\deck\Card.cs
+src\deck\Desk.cs
+src\deck\Demo.cs
+src\deck\Tests.cs
 src\PaletteForm.cs
 src\Ask.cs
 src\Demo.cs

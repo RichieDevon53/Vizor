@@ -77,6 +77,7 @@ namespace Vizor
         Label statusLbl;
 
         NotifyIcon tray;
+        Deck.Desk desk;                       // the widget: sessions, today, MoM, jobs
         ContextMenuStrip trayMenu;
         string shortcutError = "";
         string screenShortcutError = "";
@@ -124,7 +125,7 @@ namespace Vizor
             BuildHome();
             BuildSettings();
 
-            if (!Demo) { BuildTray(); MigrateAutoStart(); After(1500, AnswerWindow.Warm); }
+            if (!Demo) { BuildTray(); MigrateAutoStart(); BuildDesk(); After(1500, AnswerWindow.Warm); }
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             UpdatePanelVisibility();
         }
@@ -919,6 +920,13 @@ namespace Vizor
             RebuildTrayMenu();
         }
 
+        void AddSwitch(string text, bool on, Action flip)
+        {
+            ToolStripMenuItem i = new ToolStripMenuItem(Lang.T(text)) { Checked = on };
+            i.Click += delegate { flip(); RebuildTrayMenu(); };
+            trayMenu.Items.Add(i);
+        }
+
         void RebuildTrayMenu()
         {
             if (tray == null) return;
@@ -941,6 +949,13 @@ namespace Vizor
             settings.Click += delegate { ShowPalette(); OpenSettings(); };
             trayMenu.Items.Add(settings);
             trayMenu.Items.Add(new ToolStripSeparator());
+            if (desk != null)
+            {
+                AddSwitch("Show widget", desk.Shown, desk.Toggle);
+                AddSwitch("Hide widget from screen sharing", Deck.PixelForm.Hidden, desk.Veil);
+                AddSwitch("Widget sounds", Deck.Px.Sound, desk.Mute);
+                trayMenu.Items.Add(new ToolStripSeparator());
+            }
 
             ToolStripMenuItem modelMenu = new ToolStripMenuItem(Lang.T("Answer model"));
             if (models.Count == 0)
@@ -996,6 +1011,23 @@ namespace Vizor
             tray.ContextMenuStrip = trayMenu;
         }
 
+        void BuildDesk()
+        {
+            desk = new Deck.Desk(cfg.theme, !Motion.Reduced);
+            desk.Ask = delegate { if ((DateTime.Now - lastHiddenAt).TotalMilliseconds > 260) TogglePalette(); };
+            desk.NextTheme = delegate
+            {
+                cfg.theme = Deck.He.Next();
+                ConfigStore.SaveConfig(cfg);
+                ApplyLook();
+                RebuildTrayMenu();
+                PopulateSettings();
+            };
+            desk.NewMenu = delegate { return new ContextMenuStrip { Renderer = new MonoMenuRenderer(), Font = Theme.Font(9f, FontStyle.Regular), ForeColor = Theme.TextBody, BackColor = Theme.BgSoft }; };
+            AnswerWindow.Widget = delegate { return desk.Bounds; };
+            RebuildTrayMenu();
+        }
+
         /* An entry from one of the old names would launch a second app fighting for the same shortcuts. */
         void MigrateAutoStart()
         {
@@ -1007,7 +1039,8 @@ namespace Vizor
                     // Moving the folder leaves the entry pointing at an exe that is gone.
                     string entry = key.GetValue("Vizor") as string;
                     bool moved = entry != null && !File.Exists(entry.Replace("\"", "").Replace(" --hidden", ""));
-                    if (!moved && key.GetValue("Inky") == null && key.GetValue("JevPalette") == null) return;
+                    if (!moved && key.GetValue("Inky") == null && key.GetValue("JevPalette") == null && key.GetValue("HermesPixel") == null) return;
+                    key.DeleteValue("HermesPixel", false); // the widget lives in here now
                     key.DeleteValue("Inky", false);
                     key.DeleteValue("JevPalette", false);
                 }
@@ -1033,6 +1066,7 @@ namespace Vizor
         void ExitApp()
         {
             exiting = true;
+            if (desk != null) desk.Close();
             Hide();
             Close();
             Application.ExitThread();
@@ -1346,6 +1380,7 @@ namespace Vizor
             if (Theme.Use(cfg.theme) && statusLbl != null) { Repaint(this, before); UpdateRegion(); Invalidate(true); }
             Motion.Off = cfg.motion == "off";
             Motion.Pace = cfg.motion == "fast" ? 1.8 : 1;
+            if (desk != null) desk.Look(cfg.theme, !Motion.Reduced);
             AnswerWindow.OnLeft = cfg.answerSide == "left";
             AnswerLayout.Scale = cfg.textSize == "small" ? 0.9f : cfg.textSize == "large" ? 1.2f : 1f;
         }

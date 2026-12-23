@@ -20,6 +20,7 @@ namespace Vizor
                 {
                     string a = args[i];
                     if (a == "--selftest") return SelfTest.Run();
+                    if (a == "--deck" && i + 1 < args.Length) { Deck.Demo.Shot(args[i + 1], i + 2 < args.Length ? args[i + 2] : ""); return 0; }
                     if (a == "--show") showOnStart = true;
                     if (a == "--demo" && i + 1 < args.Length) PaletteForm.DemoState = args[++i];
                     if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];

@@ -1,0 +1,206 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace Vizor.Deck
+{
+    // One question a person has to answer. Kind: approval | clarify | other (answer it in Hermes itself).
+    class Prompt
+    {
+        public string Id, Sid, Kind, Title = "", Text = "", Why = "", Error = "";
+        public long Gen;
+        public bool Multi, Sending;
+        public int Timeout; public DateTime Seen = DateTime.Now;   // seconds Hermes waits, 0 = not told
+        public List<string> Choices = new List<string>();
+    }
+
+    class Sess
+    {
+        public string Head = "";            // card heading, when it is not a session reply
+        public string Id, Title = "", Status = "idle", Cwd = "", LastReply = "", Activity = "", Outcome = "";
+        public double LastActive;
+        public DateTime Since = DateTime.Now;
+        public readonly int[] Pulse = new int[8];   // events per poll, newest last
+        public bool Unseen;                 // finished and not looked at yet
+        public string Epoch = null;
+        public long Cursor;
+        public List<Prompt> Prompts = new List<Prompt>();
+        // What it is doing. A tool stays on show for a moment, because most finish between two polls.
+        public string Act = "think", Tool = "", ToolText = ""; public DateTime ToolAt = DateTime.MinValue;
+        bool Held { get { return Act == "think" && Tool != "" && (DateTime.Now - ToolAt).TotalSeconds < 2.5; } }
+        public string Doing { get { return Held ? Tool : Act; } }
+        public string DoingText { get { return Held ? ToolText : Activity; } }
+        public bool Active { get { return Status != "idle"; } }
+    }
+
+    static class J
+    {
+        static JavaScriptSerializer Make() { JavaScriptSerializer s = new JavaScriptSerializer(); s.MaxJsonLength = int.MaxValue; s.RecursionLimit = 200; return s; }
+        public static Dictionary<string, object> Obj(string text) { return Make().Deserialize<Dictionary<string, object>>(text); }
+        public static string Text(object o) { return Make().Serialize(o); }
+        public static object Get(object o, string key)
+        {
+            Dictionary<string, object> d = o as Dictionary<string, object>; object v;
+            return d != null && d.TryGetValue(key, out v) ? v : null;
+        }
+        public static string Str(object o, string key) { object v = Get(o, key); return v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); }
+        public static long Num(object o, string key) { object v = Get(o, key); try { return v == null ? 0 : Convert.ToInt64(v); } catch { return 0; } }
+        public static double Dbl(object o, string key) { object v = Get(o, key); try { return v == null ? 0 : Convert.ToDouble(v); } catch { return 0; } }
+        public static bool Yes(object o, string key) { object v = Get(o, key); return v is bool && (bool)v; }
+        public static List<object> List(object o)
+        {
+            List<object> r = new List<object>(); IEnumerable e = o as IEnumerable;
+            if (e != null && !(o is string)) foreach (object x in e) r.Add(x);
+            return r;
+        }
+    }
+
+    // Pure session state: gateway answers go in, notifications come out. No network, no UI.
+    class Tracker
+    {
+        public readonly Dictionary<string, Sess> All = new Dictionary<string, Sess>();
+        public Action<Sess> Finished = delegate { };
+        public Action<Prompt> Opened = delegate { };
+        public Action<Prompt> Settled = delegate { };
+
+        // Rows of session.active_list. Returns the sessions whose event log should be read now.
+        public List<Sess> Rows(List<object> rows)
+        {
+            HashSet<string> live = new HashSet<string>();
+            List<Sess> read = new List<Sess>();
+            foreach (object row in rows)
+            {
+                string id = J.Str(row, "id"); if (id == "") continue;
+                live.Add(id);
+                Sess s; bool fresh = !All.TryGetValue(id, out s);
+                if (fresh) { s = new Sess(); s.Id = id; All[id] = s; }
+                s.Title = J.Str(row, "title");
+                if (s.LastActive == 0) s.LastActive = J.Dbl(row, "started_at");
+                string before = s.Status, now = J.Str(row, "status"); if (now == "") now = "idle";
+                bool wasActive = s.Active;
+                if (now != before)
+                {
+                    if (!wasActive || now == "idle") s.Since = DateTime.Now;
+                    if (!wasActive) { s.Unseen = false; s.Outcome = ""; s.Activity = "thinking"; s.Act = "think"; s.Tool = ""; }
+                    s.Status = now;
+                }
+                if (s.Active || wasActive) read.Add(s);
+            }
+            foreach (string gone in All.Keys.Where(k => !live.Contains(k)).ToList())
+            {
+                foreach (Prompt p in All[gone].Prompts.ToList()) Close(All[gone], p);
+                All.Remove(gone);
+            }
+            return read;
+        }
+
+        // One session.events.since answer. False: the log could not be replayed from our cursor.
+        public bool Events(Sess s, object result)
+        {
+            s.Epoch = J.Str(result, "replay_epoch");
+            s.Cursor = J.Num(result, "last_sequence");
+            List<object> events = J.List(J.Get(result, "events"));
+            Array.Copy(s.Pulse, 1, s.Pulse, 0, 7); s.Pulse[7] = events.Count;
+            foreach (object ev in events) Event(s, J.Str(ev, "type"), J.Get(ev, "payload"));
+            HashSet<string> open = new HashSet<string>();
+            foreach (object q in J.List(J.Get(result, "open_requests")))
+            {
+                string id = J.Str(q, "id"); if (id == "") id = J.Str(q, "request_id"); if (id == "") continue;
+                open.Add(id);
+                string m = J.Str(q, "method");
+                Prompt p = new Prompt(); p.Id = id; p.Kind = "other";
+                p.Text = m == "clarify" ? "Hermes has a question for you." : m == "sudo" ? "Hermes needs a sudo password."
+                       : "Hermes needs your input (" + (m == "" ? "prompt" : m) + ").";
+                Open(s, p);
+            }
+            foreach (Prompt p in s.Prompts.Where(x => x.Kind == "other" && !open.Contains(x.Id)).ToList()) Close(s, p);
+            return !J.Yes(result, "snapshot_required");
+        }
+
+        void Event(Sess s, string type, object p)
+        {
+            if (type == "tool.start") { s.Activity = s.ToolText = Describe(J.Str(p, "name"), J.Str(p, "context")); s.Act = s.Tool = Sort(J.Str(p, "name")); s.ToolAt = DateTime.Now; }
+            else if (type == "tool.complete" || type == "reasoning.delta" || type == "message.start") { s.Activity = "thinking"; s.Act = "think"; }
+            else if (type == "message.delta") { s.Activity = "writing the reply"; s.Act = "write"; }
+            else if (type == "message.complete")
+            {
+                s.Outcome = J.Str(p, "outcome"); if (s.Outcome == "") s.Outcome = J.Str(p, "status");
+                string t = J.Str(p, "text"); if (t.Trim() != "") s.LastReply = t;
+            }
+            else if (type == "approval.request" || type == "clarify.request") Open(s, Read(p));
+            else if (type == "approval.settled" || type == "clarify.settled")
+            {
+                Prompt hit = s.Prompts.FirstOrDefault(x => x.Id == J.Str(p, "prompt_id"));
+                if (hit != null) Close(s, hit);
+            }
+        }
+
+        public static Prompt Read(object o)
+        {
+            Prompt p = new Prompt();
+            p.Id = J.Str(o, "prompt_id"); p.Kind = J.Str(o, "kind"); p.Gen = J.Num(o, "execution_generation");
+            p.Text = p.Kind == "clarify" ? J.Str(o, "question") : J.Str(o, "command");
+            p.Timeout = (int)J.Num(o, "timeout_s"); p.Why = J.Str(o, "description"); p.Multi = J.Yes(o, "multi_select");
+            foreach (object c in J.List(J.Get(o, "choices"))) p.Choices.Add(Convert.ToString(c));
+            return p;
+        }
+
+        public void Open(Sess s, Prompt p)
+        {
+            if (p.Id == "" || s.Prompts.Any(x => x.Id == p.Id)) return;
+            p.Sid = s.Id; p.Title = Name(s); s.Prompts.Add(p); Opened(p);
+        }
+        public void Close(Sess s, Prompt p) { if (s.Prompts.Remove(p)) Settled(p); }
+
+        // After the events of a poll are in: a turn that ended is a notification.
+        public void EndOfPoll(List<Sess> read)
+        {
+            foreach (Sess s in read)
+            {
+                if (s.Active) continue;
+                foreach (Prompt p in s.Prompts.ToList()) Close(s, p);
+                s.LastActive = Unix(DateTime.UtcNow);
+                s.Unseen = true; Finished(s);
+            }
+        }
+
+        // Longest wait first inside each group, sleeping sessions by recency; old sleepers stay off the HUD.
+        public List<Sess> Visible(double now)
+        {
+            return All.Values.Where(s => s.Active || s.Unseen || now - s.LastActive < 12 * 3600)
+                .OrderBy(s => s.Status == "waiting" ? 0 : s.Active ? 1 : s.Unseen ? 2 : 3)
+                .ThenByDescending(s => s.Active ? 0 : s.LastActive).ThenBy(s => s.Since).ToList();
+        }
+
+        public static double Unix(DateTime utc) { return (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
+        public static bool Failed(Sess s) { return s.Outcome == "failed" || s.Outcome == "error"; }
+        public static bool Stopped(Sess s) { return s.Outcome == "interrupted" || s.Outcome == "cancelled"; }
+        public static string Name(Sess s) { return s.Title.Trim() == "" ? "New session" : s.Title.Trim(); }
+
+        public static readonly string[] Acts = { "think", "write", "terminal", "read", "edit", "search", "web", "delegate", "other" };
+        public static string Sort(string tool)
+        {
+            string n = tool.Substring(tool.LastIndexOf("__") + (tool.Contains("__") ? 2 : 1)).ToLowerInvariant();
+            if (n == "terminal" || n == "execute_code" || n.StartsWith("process")) return "terminal";
+            if (n.Contains("delegate") || n.Contains("subagent")) return "delegate";
+            if (n == "web_extract" || n.Contains("browser") || n.Contains("connection")) return "web";
+            if (n.Contains("search")) return "search";
+            if (n == "patch" || n.Contains("write") || n == "skill_manage" || n == "memory") return "edit";
+            if (n.Contains("read") || n.Contains("view") || n.Contains("vision") || n.Contains("list")) return "read";
+            return "other";
+        }
+
+        static string Describe(string tool, string context)
+        {
+            string c = context.Replace("\r", " ").Replace("\n", " ").Trim();
+            if (tool == "terminal") return c == "" ? "running a command" : "$ " + c;
+            string verb = tool == "read_file" ? "reading" : tool == "write_file" ? "writing" : tool == "patch" ? "editing"
+                : tool == "search_files" || tool == "web_search" ? "searching" : tool == "delegate_task" ? "delegating"
+                : tool == "clarify" ? "asking you" : tool.Replace("mcp__", "").Replace('_', ' ');
+            return c == "" ? verb : verb + " " + c;
+        }
+    }
+}

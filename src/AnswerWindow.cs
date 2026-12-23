@@ -45,11 +45,22 @@ namespace Vizor
         static Size Card { get { return new Size(Theme.P(300), HeadH + Theme.P(44)); } }
 
         public static bool OnLeft;
+        public static Func<Rectangle> Widget = delegate { return Rectangle.Empty; };
+
+        /* An answer opens next to the widget, never on top of it. */
+        public static Rectangle Beside(Rectangle wa)
+        {
+            Rectangle w = Widget(), usual = new Rectangle(AreaX(wa), wa.Bottom - Theme.P(660), FullW, Theme.P(660));
+            if (!w.IntersectsWith(usual)) return wa;
+            Rectangle free = OnLeft ? Rectangle.FromLTRB(w.Right, wa.Top, wa.Right, wa.Bottom) : Rectangle.FromLTRB(wa.Left, wa.Top, w.Left, wa.Bottom);
+            return free.Width < FullW + 2 * Inset ? wa : free;
+        }
         static int AreaX(Rectangle wa) { return OnLeft ? wa.Left + Inset : wa.Right - FullW - Inset; }
 
         /* Where the status card appears; the palette shrinks into this. */
         public static Rectangle Landing(Rectangle wa)
         {
+            wa = Beside(wa);
             return new Rectangle(OnLeft ? wa.Left + Inset : wa.Right - Inset - Card.Width, wa.Bottom - Inset - Card.Height, Card.Width, Card.Height);
         }
 
@@ -66,6 +77,7 @@ namespace Vizor
 
         public void Begin(Rectangle wa, string statusText)
         {
+            wa = Beside(wa);
             Motion.Stop(fade); fade = null;
             lingerMs = 0; leaving = false; linger.Stop();
             source = ""; status = statusText; meta = "";
