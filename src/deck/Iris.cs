@@ -22,7 +22,8 @@ namespace Vizor.Deck
     // Recording only ever starts from Start(), which only a click calls.
     class Iris
     {
-        public string Root = "", Python = "";
+        public string Root = "", Python = "", Store = "";   // engine, its interpreter, and where recordings live
+        string Data { get { return Path.Combine(Store == "" ? Root : Store, "data"); } }
         public bool Demo;
         public bool Known { get { return Demo || Root != "" && File.Exists(Path.Combine(Root, "app.py")); } }
         public string State = "off";             // off | starting | recording | paused | finishing | unsaved
@@ -83,7 +84,7 @@ namespace Vizor.Deck
             try
             {
                 Dictionary<string, object> c = new Dictionary<string, object>(); c["cmd"] = cmd; c["value"] = value;
-                string file = Path.Combine(Root, "data", "command.json"), tmp = file + ".tmp";
+                string file = Path.Combine(Data, "command.json"), tmp = file + ".tmp";
                 File.WriteAllText(tmp, J.Text(c), new UTF8Encoding(false)); if (File.Exists(file)) File.Delete(file); File.Move(tmp, file);
             }
             catch (Exception e) { Log.Write("iris command: " + e.Message); }
@@ -141,7 +142,7 @@ namespace Vizor.Deck
         {
             if (Known)
             {
-                string data = Path.Combine(Root, "data");
+                string data = Data;
                 status = Json(Path.Combine(data, "status.json"));
                 digest = Json(Path.Combine(data, "digest", DateTime.Now.ToString("yyyy-MM-dd") + ".json"));
                 devices = Json(Path.Combine(data, "devices.json"));

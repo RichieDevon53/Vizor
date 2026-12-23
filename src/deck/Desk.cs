@@ -27,7 +27,7 @@ namespace Vizor.Deck
             Dictionary<string, object> c = new Dictionary<string, object>();
             try { if (File.Exists(Conf)) c = J.Obj(File.ReadAllText(Conf)); } catch { }
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) PixelForm.K = g.DpiX >= 168 ? 2 : 1;
-            He.Use(theme); PixelForm.Motion = motion; iris.Root = J.Str(c, "iris"); iris.Python = J.Str(c, "python");
+            He.Use(theme); PixelForm.Motion = motion; iris.Root = J.Str(c, "iris"); iris.Python = J.Str(c, "python"); iris.Store = J.Str(c, "data");
             if (c.ContainsKey("sound")) Px.Sound = J.Yes(c, "sound"); if (c.ContainsKey("private")) PixelForm.Hidden = J.Yes(c, "private");
             shown = !c.ContainsKey("shown") || J.Yes(c, "shown");
             hud = new Hud(gw, iris); hud.Collapsed = J.Yes(c, "collapsed"); hud.Tab = Math.Max(0, Math.Min(3, (int)J.Num(c, "tab")));
@@ -79,7 +79,7 @@ namespace Vizor.Deck
             try
             {
                 Directory.CreateDirectory(ConfigStore.DataDir); Dictionary<string, object> c = new Dictionary<string, object>();
-                c["iris"] = iris.Root; c["python"] = iris.Python; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
+                c["iris"] = iris.Root; c["python"] = iris.Python; c["data"] = iris.Store; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
                 if (hud.AnchorX != int.MinValue) { c["x"] = hud.AnchorX; c["y"] = hud.AnchorY; c["bottom"] = hud.FromBottom; }
                 File.WriteAllText(Conf, J.Text(c), new UTF8Encoding(false));
             }

@@ -29,7 +29,7 @@ A small panel that stays on the desktop. Drag its header to move it, click the h
 - **MoM:** short minutes of each finished meeting, also written to a Markdown file. Private meetings stay covered until you click them, and go to a separate file.
 - **Jobs:** the recorder, its queue, scheduled Hermes jobs, background processes, and what the LiteLLM key has spent. A red dot on the tab means something failed.
 
-Today, MoM, and the recorder controls need Iris, a separate local recorder. Point to it in `%APPDATA%\vizor\deck.json` with `iris` (its folder) and `python` (its `pythonw.exe`). Vizor never starts a recording by itself: only **Start Iris** does, and recording ends when Vizor quits.
+Today, MoM, and the recorder controls need Iris, a separate local recorder. Point to it in `%APPDATA%\vizor\deck.json` with `iris` (its folder) `python` (its `pythonw.exe`), and `data` if the recordings live in another folder. Vizor never starts a recording by itself: only **Start Iris** does, and recording ends when Vizor quits.
 
 The widget is left out of screen sharing and screenshots. Change that in the tray menu.
 
