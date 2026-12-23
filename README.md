@@ -27,7 +27,8 @@ A small panel that stays on the desktop. Drag its header to move it, click the h
 - **Sessions:** what each [Hermes](https://hermes-agent.nousresearch.com) session is doing, with cards to answer approvals and questions.
 - **Today:** what you worked on today, newest first.
 - **MoM:** short minutes of each finished meeting, also written to a Markdown file. Private meetings stay covered until you click them, and go to a separate file.
-- **Jobs:** the recorder, its queue, scheduled Hermes jobs, background processes, and what the LiteLLM key has spent. A red dot on the tab means something failed.
+- **Jobs:** the recorder, its queue, scheduled Hermes jobs, background processes. A red dot on the tab means something failed.
+- **Usage:** what the LiteLLM key has spent, and how much of each subscription is used. List the accounts under `quota` in `deck.json`, as a name and a Hermes provider, or `agy` for Gemini through the Antigravity CLI: `"quota": {"OpenCode Go": "opencode-go", "Gemini": "agy"}`. Vizor asks those tools for their usage report and never reads a login token.
 
 Today, MoM, and the recorder controls need Iris, a separate local recorder. Point to it in `%APPDATA%\vizor\deck.json` with `iris` (its folder) `python` (its `pythonw.exe`), and `data` if the recordings live in another folder. Vizor never starts a recording by itself: only **Start Iris** does, and recording ends when Vizor quits.
 

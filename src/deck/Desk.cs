@@ -30,7 +30,7 @@ namespace Vizor.Deck
             He.Use(theme); PixelForm.Motion = motion; iris.Root = J.Str(c, "iris"); iris.Python = J.Str(c, "python"); iris.Store = J.Str(c, "data");
             if (c.ContainsKey("sound")) Px.Sound = J.Yes(c, "sound"); if (c.ContainsKey("private")) PixelForm.Hidden = J.Yes(c, "private");
             shown = !c.ContainsKey("shown") || J.Yes(c, "shown");
-            hud = new Hud(gw, iris); hud.Collapsed = J.Yes(c, "collapsed"); hud.Tab = Math.Max(0, Math.Min(3, (int)J.Num(c, "tab")));
+            sources = J.Get(c, "quota"); quota = new Quota(sources); hud = new Hud(gw, iris) { Quota = quota }; quota.Changed = hud.Build; hud.Collapsed = J.Yes(c, "collapsed"); hud.Tab = Math.Max(0, Math.Min(Hud.Tabs.Length - 1, (int)J.Num(c, "tab")));
             if (c.ContainsKey("x")) { hud.AnchorX = (int)J.Num(c, "x"); hud.AnchorY = (int)J.Num(c, "y"); hud.FromBottom = J.Yes(c, "bottom"); }
             hud.Relayout = Stack; hud.Moved = Save; hud.Picked = Pick; hud.Ask = () => Ask(); hud.Settings = () => Settings(); hud.NextTheme = () => NextTheme(); hud.ToggleSound = Mute; hud.Open = OpenFile; hud.PickDevice = Devices;
 
@@ -46,9 +46,9 @@ namespace Vizor.Deck
             };
             hud.Build(); hud.Place(); Log.Write("widget hidden from capture: " + (PixelForm.Hidden && hud.Shield()));
             if (shown) hud.Show();
-            gw.Run(); iris.Run();
+            gw.Run(); iris.Run(); quota.Run();
         }
-        bool shown;
+        bool shown; readonly Quota quota; readonly object sources;
 
         public bool Shown { get { return hud.Visible; } }
         public bool Recording { get { return iris.Live && iris.State != "finishing"; } }
@@ -79,7 +79,7 @@ namespace Vizor.Deck
             try
             {
                 Directory.CreateDirectory(ConfigStore.DataDir); Dictionary<string, object> c = new Dictionary<string, object>();
-                c["iris"] = iris.Root; c["python"] = iris.Python; c["data"] = iris.Store; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
+                c["iris"] = iris.Root; c["python"] = iris.Python; c["data"] = iris.Store; if (sources != null) c["quota"] = sources; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
                 if (hud.AnchorX != int.MinValue) { c["x"] = hud.AnchorX; c["y"] = hud.AnchorY; c["bottom"] = hud.FromBottom; }
                 File.WriteAllText(Conf, J.Text(c), new UTF8Encoding(false));
             }

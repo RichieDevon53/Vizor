@@ -23,6 +23,7 @@ namespace Vizor.Deck
         readonly ConcurrentDictionary<string, TaskCompletionSource<Dictionary<string, object>>> calls = new ConcurrentDictionary<string, TaskCompletionSource<Dictionary<string, object>>>();
         readonly SemaphoreSlim sending = new SemaphoreSlim(1);
 
+        public static string Exe() { string exe = Path.Combine(Home(), @"hermes-agent\.hermes\bin\hermes.exe"); return File.Exists(exe) ? exe : "hermes"; }
         public static string Home()
         {
             string h = Environment.GetEnvironmentVariable("HERMES_HOME");
@@ -43,8 +44,7 @@ namespace Vizor.Deck
 
         static string Attach()
         {
-            string exe = Path.Combine(Home(), @"hermes-agent\.hermes\bin\hermes.exe");
-            ProcessStartInfo i = new ProcessStartInfo(File.Exists(exe) ? exe : "hermes", "gateway attach --json");
+            ProcessStartInfo i = new ProcessStartInfo(Exe(), "gateway attach --json");
             i.UseShellExecute = false; i.CreateNoWindow = true; i.RedirectStandardOutput = true; i.RedirectStandardError = true;
             i.StandardOutputEncoding = Encoding.UTF8;
             using (Process p = Process.Start(i))

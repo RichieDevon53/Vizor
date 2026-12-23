@@ -74,6 +74,11 @@ namespace Vizor.Deck
             ir.Apply(live("recording"), day, null, true); ir.Apply(live("stopped"), day, null, false); Is("a normal stop is not an alarm", ir.State == "off" && ir.Problem == "");
             ir.Build(J.Obj("{\"jobs\":[{\"name\":\"x\",\"enabled\":true,\"last_status\":\"error\",\"last_error\":\"boom\"},{\"name\":\"y\",\"enabled\":false,\"last_status\":\"error\"}]}"), null);
             Is("a failed cron job is an alarm, a paused one is not", ir.Jobs[0].Name == "x" && ir.Jobs[0].State == "fail" && ir.Jobs.Single(z => z.Name == "y").State == "idle");
+            List<Window> go = Quota.Parse("opencode-go", "note\n{\"windows\":[{\"label\":\"Rolling window\",\"used_percent\":0.0,\"resets_at\":\"2026-12-23T18:34:06+00:00\"},{\"label\":\"Monthly\",\"used_percent\":26.0,\"resets_at\":null}]}");
+            Is("percent used is read", go.Count == 2 && go[0].Label == "5 hours" && go[0].Reset.ToUniversalTime().Hour == 18 && go[1].Label == "Month" && go[1].Used == 0.26 && go[1].Reset == DateTime.MinValue);
+            List<Window> gem = Quota.Parse("agy", "{\"command\":{\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"name\":\"Weekly Limit Remaining\",\"remaining_fraction\":0.75},{\"name\":\"Five Hour Limit Remaining\",\"remaining_fraction\":1}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"name\":\"x\",\"remaining_fraction\":0}]}]}}}");
+            Is("fraction remaining becomes share used", gem.Count == 2 && gem[0].Label == "5 hours" && gem[0].Used == 0 && gem[1].Label == "Week" && gem[1].Used == 0.25);
+            Is("an error text is no report", Quota.Parse("anthropic", "No account usage available").Count == 0);
             Is("process names never show arguments", Iris.Command("cd C:/x && KEY=abc node local/backend.cjs --token s3cret") == "node backend.cjs" && Iris.Command("curl --header=secret") == "curl");
         }
     }

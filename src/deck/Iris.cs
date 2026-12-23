@@ -127,7 +127,7 @@ namespace Vizor.Deck
                 {
                     await Task.Run((Action)Read);
                     Settle();
-                    bool recent = (DateTime.Now - activeAt).TotalMinutes < 20, owed = Errors.Count > 0 || Pending.Count > 0; // owed work is retried even with Iris off
+                    bool recent = (DateTime.Now - activeAt).TotalMinutes < 20, owed = Errors.Count > 0 || Pending.Count > 0 || SpendError != ""; // owed work is retried even with Iris off
                     if (Known && (first || recent || owed) && (DateTime.Now - digestAt).TotalMinutes >= (recent ? 3 : 10)) Digest("");
                     if (first && Known && !Live) Look();
                     first = false;

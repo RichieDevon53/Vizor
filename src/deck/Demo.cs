@@ -28,7 +28,9 @@ namespace Vizor.Deck
             ir.Build(J.Obj("{\"jobs\":[{\"name\":\"Morning tasks\",\"enabled\":true,\"last_status\":\"error\",\"last_error\":\"HTTP 429 rate limit\",\"next_run_at\":\"2026-12-24T09:00:00+07:00\"},{\"name\":\"Weekly digest\",\"enabled\":false}]}"), null);
 
             List<PixelForm> forms = new List<PixelForm>();
-            for (int i = 0; i < 4; i++) { Hud h = new Hud(gw, ir) { Tab = i }; h.Build(); if (i == 0) h.Settle(210, 210, true); forms.Add(h); }
+            Quota quota = new Quota(J.Obj("{\"OpenCode Go\":\"opencode-go\",\"Gemini\":\"agy\",\"Claude\":\"anthropic\"}")); double[] used = { 0.02, 0.31, 0.26, 0, 0.23, 0.94, 0.12 }; int u = 0;
+            foreach (Plan p in quota.Plans) { p.Windows.Clear(); foreach (string w in p.Source == "opencode-go" ? new[] { "5 hours", "Week", "Month" } : new[] { "5 hours", "Week" }) p.Windows.Add(new Window { Label = w, Used = used[u++], Reset = DateTime.Now.AddHours(w == "5 hours" ? 1 : w == "Week" ? 60 : 400) }); }
+            for (int i = 0; i < Hud.Tabs.Length; i++) { Hud h = new Hud(gw, ir) { Tab = i, Quota = quota }; h.Build(); if (i == 0) h.Settle(210, 210, true); forms.Add(h); }
             Hud end = new Hud(gw, ir) { Tab = 3 }; end.Build(); end.ScrollTo(9999); forms.Add(end);
             Iris off = new Iris { Root = "demo", Demo = true, Last = "14:20" }; off.Errors.Add("gateway answered 403"); off.Build(null, null); Hud quiet = new Hud(gw, off) { Tab = 1 }; quiet.Build(); forms.Add(quiet);
             Card a = new Card(ap, null, false); forms.Add(a); forms.Add(new Card(null, new Sess { Head = "MOM READY", Title = "Garden club", LastReply = string.Join("\n", ir.Moms[0].Points.ToArray()) }, false));

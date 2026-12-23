@@ -85,14 +85,14 @@ namespace Vizor.Deck
     }
 
     // One line of the scrolling tabs. Colours are picked when drawing, so a theme change needs no rebuild.
-    class Row { public string Text = "", Time = "", Right = "", Glyph = "", Tone = "2", Btn = ""; public Font F; public int X = 14, H = 18; public bool Dot, Rule; public double Meter = -1; public Action Do; }
+    class Row { public string Text = "", Time = "", Right = "", Glyph = "", Tone = "2", Btn = ""; public Font F; public int X = 14, H = 18; public bool Dot, Rule; public double Meter = -1; public int MX = 14, MW; public Action Do; }
 
     class Hud : PixelForm
     {
         const int Wide = 348, MaxRows = 7, HeadH = 34, StripH = 42, TabH = 28, Body = HeliosList.Top, MinBody = 300;
-        public static readonly string[] Tabs = { "SESSIONS", "TODAY", "MOM", "JOBS" };
+        public static readonly string[] Tabs = { "SESSIONS", "TODAY", "MOM", "JOBS", "USAGE" };
         readonly HeliosList field = new HeliosList(); DateTime last = DateTime.Now;
-        public Gateway Gw; public Iris Ir; public bool Collapsed; public int Tab;
+        public Gateway Gw; public Iris Ir; public Quota Quota = new Quota(null); public bool Collapsed; public int Tab;
         public Action NextTheme = delegate { }, ToggleSound = delegate { }, Ask = delegate { }, Settings = delegate { }, Moved = delegate { }, Relayout = delegate { }, PickDevice = delegate { };
         public Action<Sess> Picked = delegate { }; public Action<string> Open = delegate { };
         readonly Timer clock = new Timer(); readonly HashSet<string> shown = new HashSet<string>();
@@ -145,7 +145,7 @@ namespace Vizor.Deck
                 }
             }
             if (Ir.Known) LayStrip();
-            for (int i = 0; i < 4; i++) { int n = i; Hits.Add(new Hit { R = TabAt(i), Label = "tab" + i, Do = delegate { Go(n); } }); }
+            for (int i = 0; i < Tabs.Length; i++) { int n = i; Hits.Add(new Hit { R = TabAt(i), Label = "tab" + i, Do = delegate { Go(n); } }); }
             int w = (int)He.Width(He.T.Label.ToUpperInvariant(), He.Small) + 28, f = H - 25;
             Hits.Add(new Hit { R = new Rectangle(W - 14 - w, f, w, 18), Label = "theme", Do = delegate { NextTheme(); } });
             Hits.Add(new Hit { R = new Rectangle(W - 20 - w - 46, f, 46, 18), Label = "sound", Do = delegate { ToggleSound(); } });
@@ -164,7 +164,7 @@ namespace Vizor.Deck
                 Hits.Add(new Hit { R = new Rectangle(8, y, W - 14 - 54 - 72 - 16, 26), Label = "devices", Do = delegate { PickDevice(); } });
             }
         }
-        Rectangle TabAt(int i) { int w = (W - 16) / 4; return new Rectangle(8 + i * w, HeadH + StripH, w, TabH); }
+        Rectangle TabAt(int i) { int w = (W - 16) / Tabs.Length; return new Rectangle(8 + i * w, HeadH + StripH, w, TabH); }
         public void Go(int tab) { if (tab == Tab) return; Tab = tab; scroll = scrollTo = 0; clock.Interval = 15; Build(); Moved(); }
 
         /* ---- what the text tabs say ---- */
@@ -177,7 +177,7 @@ namespace Vizor.Deck
         void Fill()
         {
             rows = new List<Row>();
-            if (Tab == 1) FillToday(); else if (Tab == 2) FillMom(); else if (Tab == 3) FillJobs();
+            if (Tab == 1) FillToday(); else if (Tab == 2) FillMom(); else if (Tab == 3) FillJobs(); else if (Tab == 4) FillUsage();
         }
         void Trouble() { if (Ir.Errors.Count > 0) { Put("Summary is on hold: " + string.Join(", ", Ir.Errors) + ". It tries again by itself.", He.Prose, "!", 14, 18); Space(10); } }
         void FillToday()
@@ -210,7 +210,9 @@ namespace Vizor.Deck
             if (n == 0 && Ir.Pending.Count == 0 && Ir.Errors.Count == 0) Put("No finished meeting yet today.", He.Prose, "2", 14, 18);
         }
         public static string Usd(double v) { return "$" + v.ToString(v < 100 ? "0.00" : "0", System.Globalization.CultureInfo.InvariantCulture); }
-        void FillJobs()
+        static string Until(DateTime t) { return t.Date == DateTime.Today ? t.ToString("HH:mm") : t.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture); }
+        // Money first, then the subscriptions. Bars always show the share used.
+        void FillUsage()
         {
             if (Ir.Known)
             {
@@ -222,6 +224,22 @@ namespace Vizor.Deck
                 if (Ir.SpendError != "") Put(Ir.SpendError + (has ? ", figure from " + Ir.SpendAt.ToString("d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture) : ""), He.Small, "!", 14, 17);
                 Space(13, true);
             }
+            foreach (Plan p in Quota.Plans)
+            {
+                rows.Add(new Row { Text = p.Name, F = He.Name, Tone = "1", H = 22, Right = p.Windows.Count > 0 ? "used, resets" : Quota.Busy ? "checking" : "" });
+                foreach (Window w in p.Windows)
+                {
+                    bool over = w.Reset != DateTime.MinValue && w.Reset <= DateTime.Now; // the window has turned over since the last look
+                    rows.Add(new Row { Text = He.Fit(w.Label, He.Small, 66), F = He.Small, Tone = "2", H = 21, Meter = over ? 0 : w.Used, MX = 84, MW = 150, Right = over ? "reset" : Math.Round(w.Used * 100) + "%" + (w.Reset == DateTime.MinValue ? "" : ", " + Until(w.Reset)) });
+                }
+                if (p.Problem != "") Put(p.Problem + (p.Windows.Count > 0 ? ", figure from " + Until(p.At) : ""), He.Small, "!", 14, 17);
+                Space(13, true);
+            }
+            if (Quota.Plans.Count > 0) rows.Add(new Row { Text = Quota.Busy ? "Checking" : "Checked every 30 min", F = He.Small, Tone = "3", H = 22, Btn = Quota.Busy ? "" : "REFRESH", Do = Quota.Busy ? (Action)null : Quota.Refresh });
+            if (rows.Count == 0) Put("No accounts set up yet.", He.Prose, "2", 14, 18);
+        }
+        void FillJobs()
+        {
             foreach (Job j in Ir.Jobs)
             {
                 bool act = j.Act != "" && j.Do != null;
@@ -301,9 +319,9 @@ namespace Vizor.Deck
         void DrawTabs(Graphics g)
         {
             Skin t = He.T; He.Fill(g, t.Muted, 0, HeadH + StripH, W, TabH); He.Fill(g, t.Border, 0, HeadH + StripH, W, 1); He.Fill(g, t.Border, 0, HeadH + StripH + TabH - 1, W, 1);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Tabs.Length; i++)
             {
-                Rectangle r = TabAt(i); bool on = i == Tab, alarm = i == 3 && Ir.Alarm; Hit h = Hits.FirstOrDefault(q => q.Label == "tab" + i);
+                Rectangle r = TabAt(i); bool on = i == Tab, alarm = i == 3 && Ir.Alarm || i == 4 && Quota.Alarm; Hit h = Hits.FirstOrDefault(q => q.Label == "tab" + i);
                 string n = i == 2 && Ir.Moms.Count > 0 ? " " + Ir.Moms.Count : ""; float tw = He.Width(Tabs[i], He.SmallB) + He.Width(n, He.Small), x = r.X + (r.Width - tw) / 2;
                 He.Text(g, Tabs[i], He.SmallB, on ? t.Fg : h != null && Over == h ? t.Accent : t.Fg3, x, r.Y + 7); He.Text(g, n, He.Small, t.Accent, x + He.Width(Tabs[i], He.SmallB), r.Y + 7);
                 if (alarm) He.Fill(g, t.Tension, x + tw + 4, r.Y + 12, 4, 4);
@@ -319,11 +337,11 @@ namespace Vizor.Deck
                 {
                     Hit h = r.Do == null ? null : Hits.FirstOrDefault(q => q.Do == r.Do);
                     if (r.Rule) He.Fill(g, t.Border, 14, y + r.H / 2, W - 28, 1);
-                    if (r.Meter >= 0) He.Meter(g, new Rectangle(14, y + 3, W - 28, 13), r.Meter, r.Meter > 0.9 ? t.Tension : t.Accent);
+                    if (r.Meter >= 0) He.Meter(g, new Rectangle(r.MX, y + 3, r.MW > 0 ? r.MW : W - 28, 13), Math.Min(1, r.Meter), r.Meter > 0.9 ? t.Tension : t.Accent);
                     if (r.Time != "") He.Text(g, r.Time, He.Small, t.Fg3, 14, y + 1);
                     if (r.Dot) He.Fill(g, t.Accent, r.X - 11, y + 7, 3, 3);
                     if (r.Glyph != "") He.Glyph(g, r.Glyph == "ok" ? "done" : r.Glyph, r.Glyph == "fail" ? t.Tension : r.Glyph == "idle" ? t.Fg3 : t.Accent, 14, y + 4, Motion ? ms : 0);
-                    if (r.Text != "") He.Text(g, r.Text, r.F, h != null && Over == h && r.Btn == "" ? t.Accent : Tone(r.Tone), r.X, y);
+                    if (r.Text != "") He.Text(g, r.Text, r.F, h != null && Over == h && r.Btn == "" ? t.Accent : Tone(r.Tone), r.X, r.MW > 0 ? y + 3 : y);
                     if (r.Right != "") He.Text(g, r.Right, He.Small, t.Fg3, W - 18 - He.Width(r.Right, He.Small), y + 3);
                     if (r.Btn != "" && h != null) { int bw = (int)He.Width(r.Btn, He.MonoB) + 18; Hit b = new Hit { R = new Rectangle(W - 16 - bw, y, bw, 22), Label = r.Btn }; if (Over == h) Over = b; Button(g, b); if (Over == b) Over = h; }
                 }
