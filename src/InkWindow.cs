@@ -34,18 +34,40 @@ namespace Inky
         int frames; double drawMsSum, drawMsMax;
         public string FrameStats { get { return "frames=" + frames + " avg=" + (drawMsSum / Math.Max(1, frames)).ToString("0.0") + "ms max=" + drawMsMax.ToString("0.0") + "ms"; } } // dev: --demo ink
 
+        public double CurrentOpacity { get { return active ? opacity : 0; } }
         public bool Active { get { return active && !closing; } }
         public string PlainText { get { return Markdown.Plain(source, false); } }
 
-        public InkWindow() { loop = Tick; Text = "Inky"; }
+        public InkWindow() { loop = Tick; Text = "Inky"; linger.Interval = 100; linger.Tick += delegate { LingerTick(); }; }
 
-        static int RowH { get { return Theme.P(24); } }
+        static int RowH { get { return InkLayout.RowH; } }
         static int FootH { get { return Theme.P(34); } }
         static int PadBottom { get { return Theme.P(16); } }
 
+        public static bool OnLeft;
+        static int AreaX(Rectangle wa) { return OnLeft ? wa.Left + Theme.P(4) : wa.Right - BrushStroke.Width - Theme.P(14); }
+
         public static Point Landing(Rectangle wa)
         {
-            return new Point(wa.Right - Theme.P(14) - BrushStroke.Width + BrushStroke.TextX + Theme.P(6), wa.Bottom - PadBottom - Theme.P(10) - FootH - RowH / 2);
+            return new Point(AreaX(wa) + BrushStroke.TextX + Theme.P(6), wa.Bottom - PadBottom - Theme.P(10) - FootH - RowH / 2);
+        }
+
+        /* Draws every stroke variant once while idle, so the first answer does not stutter. */
+        public static void Warm()
+        {
+            using (Bitmap b = new Bitmap(BrushStroke.Width, Theme.P(80)))
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                int[] heights = { RowH, RowH + Theme.P(9), FootH };
+                foreach (int h in heights)
+                    for (int i = 0; i < 6; i++)
+                    {
+                        BrushStroke s = BrushStroke.Get(i, h + BrushStroke.Bleed * 2);
+                        s.DrawShadow(g, 0, 1, 1);
+                        s.Draw(g, 0, 1, 1);
+                    }
+            }
+            InkLayout.Build("**a** *b* `c`\n## d", false, BrushStroke.TextW);
         }
 
         /* --------------------------- lifecycle --------------------------- */
@@ -53,6 +75,7 @@ namespace Inky
         public void Begin(Rectangle wa, string statusText)
         {
             Motion.Stop(fade); fade = null;
+            lingerMs = 0; leaving = false; linger.Stop();
             source = ""; status = statusText; meta = "";
             layout = new InkLayout();
             rowStart.Clear();
@@ -60,7 +83,7 @@ namespace Inky
             streaming = true; waiting = true; closing = false; follow = true; active = true; opacity = 1;
             acts = new List<Act>();
             maxH = Math.Min(Theme.P(660), (int)(wa.Height * 0.7));
-            area = new Rectangle(wa.Right - BrushStroke.Width - Theme.P(14), wa.Bottom - maxH - Theme.P(10), BrushStroke.Width, maxH);
+            area = new Rectangle(AreaX(wa), wa.Bottom - maxH - Theme.P(10), BrushStroke.Width, maxH);
             Bounds = area;
             lastMs = Motion.NowMs;
             frames = 0; drawMsSum = drawMsMax = 0;
@@ -100,6 +123,7 @@ namespace Inky
         {
             if (!active || (closing && !instant)) return;
             closing = true;
+            linger.Stop(); leaving = false;
             Motion.Stop(fade);
             if (instant || Motion.Reduced) { Gone(); return; }
             fade = Motion.Run(opacity, 0, 150, Motion.InQuad, delegate(double v) { opacity = v; Render(); }, Gone);
@@ -107,7 +131,7 @@ namespace Inky
 
         void Gone()
         {
-            fade = null; active = false; closing = false;
+            fade = null; active = false; closing = false; leaving = false; linger.Stop();
             Motion.RemoveLoop(loop); Motion.Fast = false;
             Hide();
         }
@@ -125,7 +149,7 @@ namespace Inky
         {
             if (start < 0) return 0;
             if (Motion.Reduced) return 1;
-            double t = (now - start) / StrokeMs;
+            double t = (now - start) * Motion.Pace / StrokeMs;
             return t <= 0 ? 0 : t >= 1 ? 1 : Motion.OutCubic(t);
         }
 
@@ -147,7 +171,7 @@ namespace Inky
 
             // Pen speed: a calm floor, then proportional to how far behind the stream we are.
             double backlog = layout.Total - revealed;
-            double rate = Math.Max(streaming ? 75 : 260, backlog * (streaming ? 6 : 9));
+            double rate = Math.Max(streaming ? 75 : 260, backlog * (streaming ? 6 : 9)) * Motion.Pace;
             revealed = reduced ? layout.Total : Math.Min(layout.Total, revealed + rate * dt / 1000);
 
             int wanted = waiting ? 1 : 0;
@@ -189,7 +213,7 @@ namespace Inky
 
             bool settled = !streaming && revealed >= layout.Total && statusT <= 0 && baseShift == target && scroll == scrollTo && !hovering
                 && Progress(footStart, now) >= 1 && (rowStart.Count == 0 || Progress(rowStart[rowStart.Count - 1], now) >= 1);
-            if (settled) { Motion.RemoveLoop(loop); Motion.Fast = false; }
+            if (settled) { Motion.RemoveLoop(loop); Motion.Fast = false; StartLinger(); }
         }
 
         int ContentHeight()
@@ -201,6 +225,69 @@ namespace Inky
 
         int TopLimit { get { return Theme.P(18); } }
         double MaxScroll() { return Math.Max(0, ContentHeight() - (area.Height - PadBottom - FootH - TopLimit)); }
+
+        /* --------------------------- leaving --------------------------- */
+
+        const double LeaveMs = 3200, GraceMs = 5000;
+        readonly System.Windows.Forms.Timer linger = new System.Windows.Forms.Timer();
+        double lingerMs, leaveAt;
+        bool leaving;
+        public Func<bool> Hold; // e.g. while a follow-up is being typed
+
+        /* seconds: 0 stays until closed, -1 gives time to read according to length. */
+        public void LeaveAfter(int seconds)
+        {
+            lingerMs = seconds > 0 ? seconds * 1000.0 : seconds == 0 ? 0 : ReadingMs(PlainText);
+            Wake();
+        }
+
+        public static double ReadingMs(string text)
+        {
+            int words = text.Split(new char[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            return Math.Min(180000, 8000 + words * 330); // about 180 words a minute, plus time to notice it
+        }
+
+        void StartLinger()
+        {
+            if (lingerMs <= 0 || linger.Enabled || closing) return;
+            leaveAt = Motion.NowMs + lingerMs;
+            linger.Start();
+        }
+
+        bool Hovered()
+        {
+            int h = Math.Min(area.Height, ContentHeight() + PadBottom + FootH + BrushStroke.Bleed);
+            return new Rectangle(area.X, area.Bottom - h, area.Width, h).Contains(Cursor.Position);
+        }
+
+        /* The clock runs only while nobody is looking after it. Hovering brings a fading
+           answer straight back and always leaves a few seconds once the mouse moves off. */
+        void LingerTick()
+        {
+            if (!active || closing) { linger.Stop(); return; }
+            double now = Motion.NowMs;
+            if (Hovered() || (Hold != null && Hold()))
+            {
+                leaveAt = Math.Max(leaveAt, now + GraceMs);
+                if (leaving)
+                {
+                    leaving = false;
+                    Motion.Stop(fade);
+                    fade = Motion.Run(opacity, 1, 160, Motion.OutCubic, delegate(double v) { opacity = v; Render(); }, delegate { fade = null; });
+                }
+                return;
+            }
+            if (leaving || now < leaveAt) return;
+            leaving = true;
+            if (Motion.Reduced) { Gone(); return; }
+            fade = Motion.Run(opacity, 0, LeaveMs, Motion.InQuad, delegate(double v) { opacity = v; Render(); }, Gone);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) linger.Dispose();
+            base.Dispose(disposing);
+        }
 
         /* --------------------------- drawing --------------------------- */
 

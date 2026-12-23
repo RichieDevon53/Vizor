@@ -36,6 +36,7 @@ namespace Inky
 
         void DemoInk(string st)
         {
+            InkWindow.Warm();
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             if (st.StartsWith("live"))
             {
@@ -45,6 +46,27 @@ namespace Inky
                 w.Interval = 700;
                 w.Tick += delegate { Shot(n++); if ((current != null && current.Done) || n > 85) { w.Stop(); After(1500, delegate { Shot(n); Log("demo live " + (current == null ? "?" : current.Error ?? current.Meta)); Quit(); }); } };
                 w.Start();
+                return;
+            }
+            if (st == "inkfade")
+            {
+                // 2 s linger, fade starts, a hold (same path as hover) brings it back, then it leaves.
+                bool hold = false;
+                ink.Hold = delegate { return hold; };
+                ink.Begin(wa, "");
+                cfg.answerSeconds = 2;
+                ShowDone("Jawaban singkat.", "", null);
+                double t0 = Motion.NowMs;
+                Timer probe = new Timer();
+                probe.Interval = 500;
+                probe.Tick += delegate
+                {
+                    double t = Motion.NowMs - t0;
+                    hold = t > 5000 && t < 7000;
+                    Log("fade t=" + (t / 1000).ToString("0.0") + " opacity=" + ink.CurrentOpacity.ToString("0.00") + (hold ? " hold" : ""));
+                    if (t > 17000) Quit();
+                };
+                probe.Start();
                 return;
             }
             ink.Begin(wa, "Berpikir");

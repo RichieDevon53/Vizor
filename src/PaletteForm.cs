@@ -62,7 +62,8 @@ namespace Inky
         DoubleBufferedPanel panelSettings;
         Label lblSetTitle, lblShortcut, lblScreenShortcut, lblModel, lblScreenModel, lblApi, lblBaseUrl;
         TextBox txtShortcut, txtScreenShortcut, txtApiKey, txtBaseUrl;
-        ModelPicker cmbModel, cmbScreenModel;
+        ModelPicker cmbModel, cmbScreenModel, pickLeave, pickSide, pickSize, pickMotion;
+        Label lblLeave, lblSide, lblSize, lblMotion;
         Dictionary<TextBox, FieldBox> fieldHosts = new Dictionary<TextBox, FieldBox>();
         ToggleControl togJev, togLogin;
         SoftButton btnCloseSettings, btnSave, btnRefreshModels, btnClearKey;
@@ -110,11 +111,13 @@ namespace Inky
             Height = Theme.P(120);
             AutoScaleMode = AutoScaleMode.None;
 
+            ApplyLook();
+            ink.Hold = delegate { return Visible && !hiding; };
             BuildHeader();
             BuildHome();
             BuildSettings();
 
-            if (!Demo) BuildTray();
+            if (!Demo) { BuildTray(); MigrateAutoStart(); After(1500, InkWindow.Warm); }
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             UpdatePanelVisibility();
         }
@@ -151,9 +154,9 @@ namespace Inky
             return b;
         }
 
-        void SetCue(string text)
+        void SetCue()
         {
-            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, text); } catch { }
+            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, hasShot ? "Tanya soal layar ini" : "Tanya apa saja"); } catch { }
         }
 
         void BuildHeader()
@@ -173,7 +176,7 @@ namespace Inky
             input.KeyDown += InputKeyDown;
             input.HandleCreated += delegate
             {
-                SetCue("Tanya apa saja");
+                SetCue();
             };
             input.AccessibleName = "Pertanyaan";
             header.Controls.Add(input);
@@ -249,7 +252,7 @@ namespace Inky
             btnCloseSettings.Font = Theme.Font(8f, FontStyle.Regular);
             panelSettings.Controls.Add(btnCloseSettings);
 
-            lblShortcut = MakeFieldLabel("Shortcut global");
+            lblShortcut = MakeFieldLabel("Shortcut tanya");
             panelSettings.Controls.Add(lblShortcut);
             txtShortcut = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtShortcut]);
@@ -264,15 +267,21 @@ namespace Inky
             cmbModel = new ModelPicker();
             panelSettings.Controls.Add(cmbModel);
 
-            lblScreenModel = MakeFieldLabel("Model untuk layar (harus bisa membaca gambar)");
+            lblScreenModel = MakeFieldLabel("Model untuk layar (bisa baca gambar)");
             panelSettings.Controls.Add(lblScreenModel);
             cmbScreenModel = new ModelPicker();
             panelSettings.Controls.Add(cmbScreenModel);
 
+            lblLeave = MakeFieldLabel("Jawaban hilang setelah"); pickLeave = new ModelPicker();
+            lblSide = MakeFieldLabel("Posisi jawaban"); pickSide = new ModelPicker();
+            lblSize = MakeFieldLabel("Ukuran teks jawaban"); pickSize = new ModelPicker();
+            lblMotion = MakeFieldLabel("Animasi"); pickMotion = new ModelPicker();
+            panelSettings.Controls.AddRange(new Control[] { lblLeave, pickLeave, lblSide, pickSide, lblSize, pickSize, lblMotion, pickMotion });
+
             togJev = new ToggleControl(); togJev.Caption = "Perbesar bagian layar yang ditanyakan (Jev)"; panelSettings.Controls.Add(togJev);
             togLogin = new ToggleControl(); togLogin.Caption = "Mulai otomatis saat login"; panelSettings.Controls.Add(togLogin);
 
-            lblBaseUrl = MakeFieldLabel("Alamat API (OpenCode Go, atau server lain yang kompatibel dengan OpenAI)");
+            lblBaseUrl = MakeFieldLabel("Alamat API (kompatibel OpenAI)");
             panelSettings.Controls.Add(lblBaseUrl);
             txtBaseUrl = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtBaseUrl]);
@@ -426,12 +435,9 @@ namespace Inky
             int visibleCount = 0;
             foreach (HistoryItem item in historyItems)
             {
-                if (item.Visible)
-                {
-                    item.SetBounds(padX - Theme.P(4), y, W + Theme.P(8), Theme.P(40));
-                    y += Theme.P(40) + Theme.P(2);
-                    visibleCount++;
-                }
+                item.SetBounds(padX - Theme.P(4), y, W + Theme.P(8), Theme.P(40));
+                y += Theme.P(40) + Theme.P(2);
+                visibleCount++;
             }
             if (visibleCount == 0)
             {
@@ -449,6 +455,17 @@ namespace Inky
             return y;
         }
 
+        /* Two label-over-field pairs side by side; returns the y of the next row. */
+        int FieldRow(int y, Label la, Control a, Label lb, Control b)
+        {
+            int padX = Theme.P(18), gap = Theme.P(14), w = (Width - padX * 2 - gap) / 2;
+            la.SetBounds(padX, y, w, Theme.P(15));
+            lb.SetBounds(padX + w + gap, y, w, Theme.P(15));
+            a.SetBounds(padX, y + Theme.P(18), w, Theme.P(28));
+            b.SetBounds(padX + w + gap, y + Theme.P(18), w, Theme.P(28));
+            return y + Theme.P(18 + 28 + 11);
+        }
+
         int LayoutSettings()
         {
             int padX = Theme.P(18);
@@ -459,45 +476,17 @@ namespace Inky
             btnCloseSettings.SetBounds(Width - padX - csw + Theme.P(6), y, csw, Theme.P(24));
             y += Theme.P(24) + Theme.P(6);
 
-            // Shortcut
-            lblShortcut.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            PlaceField(txtShortcut, padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(9);
+            y = FieldRow(y, lblShortcut, fieldHosts[txtShortcut], lblScreenShortcut, fieldHosts[txtScreenShortcut]);
+            y = FieldRow(y, lblModel, cmbModel, lblScreenModel, cmbScreenModel);
+            y = FieldRow(y, lblLeave, pickLeave, lblSide, pickSide);
+            y = FieldRow(y, lblSize, pickSize, lblMotion, pickMotion);
+            y = FieldRow(y, lblBaseUrl, fieldHosts[txtBaseUrl], lblApi, fieldHosts[txtApiKey]);
 
-            // Screen shortcut
-            lblScreenShortcut.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            PlaceField(txtScreenShortcut, padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(10);
-
-            // Model
-            lblModel.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            cmbModel.SetBounds(padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(9);
-
-            lblScreenModel.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            cmbScreenModel.SetBounds(padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(11);
-
-            // Toggles
             int tx = padX;
+            y += Theme.P(2);
             togJev.SetBounds(tx, y, togJev.MeasureWidth(), Theme.P(22)); tx += togJev.Width + Theme.P(14);
             togLogin.SetBounds(tx, y, togLogin.MeasureWidth(), Theme.P(22));
-            y += Theme.P(22) + Theme.P(12);
-
-            lblBaseUrl.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            PlaceField(txtBaseUrl, padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(9);
-
-            // API key
-            lblApi.SetBounds(padX, y, W, Theme.P(15));
-            y += Theme.P(17);
-            PlaceField(txtApiKey, padX, y, W, Theme.P(28));
-            y += Theme.P(26) + Theme.P(12);
+            y += Theme.P(22) + Theme.P(14);
 
             // Buttons
             btnSave.SetBounds(padX, y, Math.Max(Theme.P(84), btnSave.MeasureWidth(Theme.P(18))), Theme.P(29));
@@ -865,6 +854,21 @@ namespace Inky
             tray.ContextMenuStrip = trayMenu;
         }
 
+        /* The old Jev Palette entry would launch a second app fighting for the same shortcuts. */
+        void MigrateAutoStart()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
+                {
+                    if (key == null || key.GetValue("JevPalette") == null) return;
+                    key.DeleteValue("JevPalette", false);
+                }
+                SetAutoStart(cfg.startAtLogin);
+            }
+            catch { }
+        }
+
         static void SetAutoStart(bool enabled)
         {
             try
@@ -1000,6 +1004,10 @@ namespace Inky
             txtScreenShortcut.Text = cfg.screenShortcut;
             cmbModel.SetItems(models, cfg.model);
             cmbScreenModel.SetItems(models, cfg.screenModel);
+            pickLeave.SetChoices(cfg.answerSeconds.ToString(), "-1", "Otomatis, sesuai panjang jawaban", "10", "10 detik", "20", "20 detik", "40", "40 detik", "60", "1 menit", "120", "2 menit", "0", "Jangan hilang sendiri");
+            pickSide.SetChoices(cfg.answerSide, "right", "Kanan bawah", "left", "Kiri bawah");
+            pickSize.SetChoices(cfg.textSize, "small", "Kecil", "normal", "Normal", "large", "Besar");
+            pickMotion.SetChoices(cfg.motion, "normal", "Normal", "fast", "Cepat", "off", "Mati");
             togJev.Checked = cfg.jevFocus;
             togLogin.Checked = cfg.startAtLogin;
             txtApiKey.Text = "";
@@ -1020,8 +1028,17 @@ namespace Inky
             else statusLbl.ForeColor = Theme.Dim;
         }
 
+        void ApplyLook()
+        {
+            Motion.Off = cfg.motion == "off";
+            Motion.Pace = cfg.motion == "fast" ? 1.8 : 1;
+            InkWindow.OnLeft = cfg.answerSide == "left";
+            InkLayout.Scale = cfg.textSize == "small" ? 0.9f : cfg.textSize == "large" ? 1.2f : 1f;
+        }
+
         void SaveSettings()
         {
+            int leave;
             string newShortcut = txtShortcut.Text.Trim();
             if (newShortcut.Length == 0) newShortcut = cfg.shortcut;
             string newScreenShortcut = txtScreenShortcut.Text.Trim();
@@ -1047,6 +1064,12 @@ namespace Inky
             }
             if (cmbModel.SelectedId.Length > 0) cfg.model = cmbModel.SelectedId;
             if (cmbScreenModel.SelectedId.Length > 0) cfg.screenModel = cmbScreenModel.SelectedId;
+            int.TryParse(pickLeave.SelectedId, out leave);
+            cfg.answerSeconds = leave;
+            cfg.answerSide = pickSide.SelectedId;
+            cfg.textSize = pickSize.SelectedId;
+            cfg.motion = pickMotion.SelectedId;
+            ApplyLook();
             cfg.jevFocus = togJev.Checked;
             bool loginChanged = cfg.startAtLogin != togLogin.Checked;
             cfg.startAtLogin = togLogin.Checked;

@@ -124,7 +124,7 @@ namespace Inky
                 using (Bitmap src = new Bitmap(width, height + pad * 2, PixelFormat.Format32bppPArgb))
                 using (Bitmap tiny = new Bitmap(Math.Max(1, src.Width / q), Math.Max(1, src.Height / q), PixelFormat.Format32bppPArgb))
                 {
-                    using (Graphics bg = Graphics.FromImage(src)) Lanes(bg, Color.FromArgb(62, 0, 0, 0), 1, pad);
+                    using (Graphics bg = Graphics.FromImage(src)) Lanes(bg, Color.FromArgb(104, 0, 0, 0), 1, pad);
                     using (Graphics tg = Graphics.FromImage(tiny)) { tg.InterpolationMode = InterpolationMode.HighQualityBilinear; tg.DrawImage(src, 0, 0, tiny.Width, tiny.Height); }
                     shadow = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
                     using (Graphics sg = Graphics.FromImage(shadow)) { sg.InterpolationMode = InterpolationMode.HighQualityBicubic; sg.DrawImage(tiny, 0, 0, shadow.Width, shadow.Height); }

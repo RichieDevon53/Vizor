@@ -1,66 +1,59 @@
-"""Generate Jev Palette icons: monochrome "signal J" mark.
+"""Generate Inky icons: an ink drop on a white brush stroke, the way answers are written.
 
-A geometric monoline J (crossbar, stem, squared hook) drawn white on a
-near-black tile, followed by a detached underscore caret — "J_", the
-palette waiting for input. Rendered at 4x and downsampled so the 16 px
-tray size stays crisp. Keep in sync with PaletteForm.DrawMark().
+Rendered at 4x and downsampled per size. Geometry
+mirrors Theme.DropPath and Theme.DrawMark in src/Ui.cs; keep them in sync.
 """
 from pathlib import Path
+
 from PIL import Image, ImageDraw
 
-ROOT = Path(__file__).resolve().parent.parent
-ASSETS = ROOT / "assets"
-ASSETS.mkdir(exist_ok=True)
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+SS = 8
+INK = (10, 10, 10, 255)
+EDGE = (62, 62, 62, 255)  # keeps the tile visible on a black taskbar
+PAPER = (245, 245, 245, 255)
 
-SS = 4
-SIZE = 512
-S = SIZE * SS
-
-INK = (10, 10, 10, 255)        # tile
-EDGE = (58, 58, 58, 255)       # hairline edge so the tile reads on a black taskbar
-WHITE = (245, 245, 245, 255)
-
-
-def u(v: float) -> int:
-    return int(round(v * S))
-
-
-def draw_mark(d: ImageDraw.ImageDraw) -> None:
-    """Glyph geometry in unit space (0..1); shared with the C# header mark."""
-    for kind, a, b, c, e in MARK:
-        if kind == "rect":
-            d.rectangle([u(a), u(b), u(c), u(e)], fill=WHITE)
-    cx, cy, r_out, r_in = HOOK
-    d.pieslice([u(cx - r_out), u(cy - r_out), u(cx + r_out), u(cy + r_out)], 0, 180, fill=WHITE)
-    d.pieslice([u(cx - r_in), u(cy - r_in), u(cx + r_in), u(cy + r_in)], 0, 180, fill=INK)
-
-
-SW = 0.085  # stroke width
-# (kind, x1, y1, x2, y2) in unit space — crossbar, stem, hook terminal, caret
-MARK = [
-    ("rect", 0.305, 0.22, 0.595, 0.22 + SW),
-    ("rect", 0.51, 0.22, 0.51 + SW, 0.56),
-    ("rect", 0.165, 0.50, 0.165 + SW, 0.56),
-    ("rect", 0.66, 0.775 - 0.06, 0.84, 0.775),
+# Cubic segments in the drop's own box: start, control, control, end
+DROP = [
+    ((0.66, 0.00), (0.70, 0.24), (1.00, 0.40), (1.00, 0.66)),
+    ((1.00, 0.66), (1.00, 0.86), (0.78, 1.00), (0.50, 1.00)),
+    ((0.50, 1.00), (0.22, 1.00), (0.00, 0.86), (0.00, 0.65)),
+    ((0.00, 0.65), (0.00, 0.40), (0.52, 0.34), (0.66, 0.00)),
 ]
-HOOK = (0.38, 0.56, 0.215, 0.215 - SW)  # lower half-ring joining stem to terminal
+DROP_BOX = (0.31, 0.25, 0.34, 0.50)  # x, y, w, h within the mark
+STROKE = [(0.04, 0.25), (0.88, 0.15), (0.97, 0.2), (0.87, 0.32), (1.0, 0.4), (0.9, 0.51), (0.98, 0.62), (0.83, 0.71), (0.91, 0.81), (0.09, 0.88), (0.02, 0.76), (0.06, 0.61), (0.0, 0.46), (0.07, 0.35)]
 
 
-def render(edge: bool) -> Image.Image:
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+def drop_points(steps: int = 40):
+    x, y, w, h = DROP_BOX
+    for a, b, c, d in DROP:
+        for i in range(steps):
+            t = i / steps
+            k = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3)
+            px, py = (sum(m * p[n] for m, p in zip(k, (a, b, c, d))) for n in (0, 1))
+            yield x + px * w, y + py * h
+
+
+def render(size: int) -> Image.Image:
+    s = size * SS
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    pad = u(0.04)
-    radius = u(0.22)
-    d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=radius, fill=INK,
-                        outline=EDGE if edge else None, width=u(0.012) if edge else 0)
-    draw_mark(d)
-    return img.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=s * 0.22, fill=INK, outline=EDGE, width=max(SS // 2, round(s * 0.012)))
+    # Small sizes give the mark more of the tile so the drop stays readable.
+    inset = s * (0.07 if size <= 24 else 0.13)
+    m = s - 2 * inset
+    for shape, fill in ((STROKE, PAPER), (list(drop_points()), INK)):
+        d.polygon([(inset + px * m, inset + py * m) for px, py in shape], fill=fill)
+    return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
-big = render(edge=True)
-big.save(ASSETS / "icon.png")
-big.resize((256, 256), Image.Resampling.LANCZOS).save(ASSETS / "icon@256.png")
-big.resize((64, 64), Image.Resampling.LANCZOS).save(ASSETS / "tray.png")
-big.resize((32, 32), Image.Resampling.LANCZOS).save(ASSETS / "tray@32.png")
-big.save(ASSETS / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-print("icons written to", ASSETS)
+if __name__ == "__main__":
+    ASSETS.mkdir(exist_ok=True)
+    render(512).save(ASSETS / "icon.png")
+    render(256).save(ASSETS / "icon@256.png")
+    render(64).save(ASSETS / "tray.png")
+    render(32).save(ASSETS / "tray@32.png")
+    sizes = [16, 20, 24, 32, 48, 64, 128, 256]
+    frames = [render(n) for n in sizes]
+    frames[-1].save(ASSETS / "icon.ico", sizes=[(n, n) for n in sizes], append_images=frames[:-1])
+    print("icons written to", ASSETS)

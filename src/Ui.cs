@@ -103,19 +103,21 @@ namespace Inky
             return p;
         }
 
-        /* The mark: a drop about to land on a brush stroke. */
+        static readonly float[,] MarkStroke = { {0.04f, 0.25f}, {0.88f, 0.15f}, {0.97f, 0.2f}, {0.87f, 0.32f}, {1.0f, 0.4f}, {0.9f, 0.51f}, {0.98f, 0.62f}, {0.83f, 0.71f}, {0.91f, 0.81f}, {0.09f, 0.88f}, {0.02f, 0.76f}, {0.06f, 0.61f}, {0.0f, 0.46f}, {0.07f, 0.35f} };
+
+        /* The mark: an ink drop on a white brush stroke, the way answers are written. */
         public static void DrawMark(Graphics g, RectangleF r)
         {
             SmoothingMode prev = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float s = r.Width;
-            using (SolidBrush b = new SolidBrush(Paper))
+            PointF[] stroke = new PointF[MarkStroke.GetLength(0)];
+            for (int i = 0; i < stroke.Length; i++) stroke[i] = new PointF(r.X + MarkStroke[i, 0] * r.Width, r.Y + MarkStroke[i, 1] * r.Height);
+            using (SolidBrush paper = new SolidBrush(Paper))
+            using (SolidBrush ink = new SolidBrush(Bg))
+            using (GraphicsPath drop = DropPath(new RectangleF(r.X + 0.31f * r.Width, r.Y + 0.25f * r.Height, 0.34f * r.Width, 0.50f * r.Height)))
             {
-                using (GraphicsPath drop = DropPath(new RectangleF(r.X + 0.30f * s, r.Y + 0.08f * s, 0.40f * s, 0.54f * s))) g.FillPath(b, drop);
-                g.FillPolygon(b, new PointF[] {
-                    new PointF(r.X + 0.10f * s, r.Y + 0.73f * s), new PointF(r.X + 0.92f * s, r.Y + 0.70f * s),
-                    new PointF(r.X + 0.80f * s, r.Y + 0.78f * s), new PointF(r.X + 0.88f * s, r.Y + 0.87f * s),
-                    new PointF(r.X + 0.14f * s, r.Y + 0.89f * s) });
+                g.FillPolygon(paper, stroke);
+                g.FillPath(ink, drop);
             }
             g.SmoothingMode = prev;
         }
@@ -152,10 +154,14 @@ namespace Inky
 
         public static double NowMs { get { return clock.Elapsed.TotalMilliseconds; } }
 
+        public static bool Off;          // user setting; Windows' own switch is respected too
+        public static double Pace = 1;   // ink speed
+
         public static bool Reduced
         {
             get
             {
+                if (Off) return true;
                 bool on = true;
                 try { SystemParametersInfo(0x1042, 0, ref on, 0); } catch { }
                 return !on;
@@ -598,6 +604,14 @@ namespace Inky
                 if (m.id == selected) found = true;
             }
             if (!found && !string.IsNullOrEmpty(selected)) { Ids.Insert(0, selected); Labels.Insert(0, selected); }
+            Select(selected);
+        }
+
+        public void SetChoices(string selected, params string[] idThenLabel)
+        {
+            Ids.Clear(); Labels.Clear();
+            for (int i = 0; i + 1 < idThenLabel.Length; i += 2) { Ids.Add(idThenLabel[i]); Labels.Add(idThenLabel[i + 1]); }
+            if (!Ids.Contains(selected)) { Ids.Add(selected); Labels.Add(selected); }
             Select(selected);
         }
 

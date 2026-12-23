@@ -196,6 +196,7 @@ namespace Inky
             ink.SetActions("Salin", (Action)delegate { CopyAnswer(text); },
                 "Tanya lagi", (Action)delegate { AttachShot(withShot); ShowPalette(); },
                 "Tutup", (Action)CloseInk);
+            ink.LeaveAfter(cfg.answerSeconds);
         }
 
         void StopAsk()
@@ -241,8 +242,8 @@ namespace Inky
             shot = s;
             thumb.Image = s == null ? null : s.Thumb;
             thumb.Visible = s != null;
-            SetCue(s == null ? "Tanya apa saja" : "Tanya soal layar ini");
             hasShot = s != null;
+            SetCue();
         }
 
         /* Captures first, then waits for a question. Nothing is sent until Enter. */

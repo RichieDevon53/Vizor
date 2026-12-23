@@ -118,7 +118,7 @@ namespace Inky
             Rectangle b = new Rectangle(from.X - size / 2, from.Y - size / 2, size, size);
             f.Bounds = b;
             f.Show();
-            Motion.Run(0, 1, 360, delegate(double t) { return t; }, delegate(double t)
+            Motion.Run(0, 1, 360 / Motion.Pace, delegate(double t) { return t; }, delegate(double t)
             {
                 // Sideways glide eases out while gravity eases in: an arc, not a straight tween.
                 double ex = 1 - Math.Pow(1 - t, 2.2), ey = Math.Pow(t, 2.1);

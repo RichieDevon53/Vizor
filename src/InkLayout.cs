@@ -35,6 +35,14 @@ namespace Inky
         static readonly Bitmap probe = new Bitmap(1, 1);
         static readonly Graphics pg = MakeProbe();
 
+        static float scale = 1f;
+        public static float Scale
+        {
+            get { return scale; }
+            set { if (scale == value) return; scale = value; fonts.Clear(); widths.Clear(); }
+        }
+        public static int RowH { get { return Theme.P(24 * scale); } }
+
         static StringFormat MakeFormat()
         {
             StringFormat f = (StringFormat)StringFormat.GenericTypographic.Clone();
@@ -60,9 +68,9 @@ namespace Inky
             FontStyle fs = FontStyle.Regular;
             if ((s & InkStyle.Bold) != 0) fs |= FontStyle.Bold;
             if ((s & InkStyle.Italic) != 0) fs |= FontStyle.Italic;
-            if ((s & InkStyle.Code) != 0) f = Theme.Mono(head ? 11f : 9.25f);
-            else if (head) f = Theme.Display(12.5f, fs);
-            else f = Theme.Font(10.5f, fs);
+            if ((s & InkStyle.Code) != 0) f = Theme.Mono((head ? 11f : 9.25f) * scale);
+            else if (head) f = Theme.Display(12.5f * scale, fs);
+            else f = Theme.Font(10.5f * scale, fs);
             fonts[key] = f;
             return f;
         }
@@ -81,7 +89,7 @@ namespace Inky
         public static InkLayout Build(string source, bool streaming, int width)
         {
             InkLayout L = new InkLayout();
-            int lineH = Theme.P(24), pos = 0, y = 0;
+            int lineH = RowH, pos = 0, y = 0;
             foreach (MdBlock b in Markdown.Parse(source, streaming))
             {
                 int gap = b.Gap ? Theme.P(9) : 0;
