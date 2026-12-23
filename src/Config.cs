@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace JevPalette
+namespace Inky
 {
     public class AppConfig
     {
@@ -13,8 +13,7 @@ namespace JevPalette
         public string model { get; set; }
         public string screenModel { get; set; }
         public string jevModel { get; set; }
-        public bool jevEnabled { get; set; }
-        public bool clarifyEnabled { get; set; }
+        public bool jevFocus { get; set; }
         public string baseUrl { get; set; }
         public string apiKey { get; set; }
         public bool startAtLogin { get; set; }
@@ -25,10 +24,9 @@ namespace JevPalette
             shortcut = "CommandOrControl+Alt+Space";
             screenShortcut = "CommandOrControl+Alt+M";
             model = "deepseek-v4.1-flash";
-            screenModel = "muse-ember-1.1-free";
+            screenModel = "muse-ember-1.1";
             jevModel = "jev-1.14";
-            jevEnabled = true;
-            clarifyEnabled = true;
+            jevFocus = true;
             baseUrl = "https://opencode.ai/zen/go/v1";
             apiKey = "";
             startAtLogin = false;
@@ -64,14 +62,27 @@ namespace JevPalette
 
         static ConfigStore()
         {
-            DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "jev-palette");
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            DataDir = Path.Combine(root, "inky");
+            // Inky used to be called Jev Palette: bring settings and history along, leave the originals.
+            string before = Path.Combine(root, "jev-palette");
+            try
+            {
+                if (!Directory.Exists(DataDir) && Directory.Exists(before))
+                {
+                    Directory.CreateDirectory(DataDir);
+                    foreach (string name in new string[] { "config.json", "history.json", "models.json" })
+                        if (File.Exists(Path.Combine(before, name))) File.Copy(Path.Combine(before, name), Path.Combine(DataDir, name));
+                }
+            }
+            catch { }
         }
 
         public static List<ModelInfo> FallbackModels()
         {
             List<ModelInfo> list = new List<ModelInfo>();
             list.Add(new ModelInfo { id = "deepseek-v4.1-flash", name = "DeepSeek V4.1 Flash 1214", description = "Fast default" });
-            list.Add(new ModelInfo { id = "muse-ember-1.1-free", name = "Muse Ember 1.1 Free", description = "Fast vision model" });
+            list.Add(new ModelInfo { id = "muse-ember-1.1", name = "Muse Ember 1.1", description = "Fast vision model" });
             list.Add(new ModelInfo { id = "deepseek-v4-pro", name = "DeepSeek V4 Pro", description = "Flagship DeepSeek" });
             list.Add(new ModelInfo { id = "qwen3.8-flash", name = "Qwen 3.8 Flash", description = "Fast general model" });
             list.Add(new ModelInfo { id = "glm-5.3-flash", name = "GLM 5.3 Flash", description = "Fast general model" });
@@ -94,11 +105,10 @@ namespace JevPalette
                         if (!string.IsNullOrEmpty(loaded.shortcut)) cfg.shortcut = loaded.shortcut;
                         if (!string.IsNullOrEmpty(loaded.screenShortcut)) cfg.screenShortcut = loaded.screenShortcut;
                         if (!string.IsNullOrEmpty(loaded.model)) cfg.model = loaded.model;
-                        if (!string.IsNullOrEmpty(loaded.screenModel)) cfg.screenModel = loaded.screenModel;
+                        if (!string.IsNullOrEmpty(loaded.screenModel)) cfg.screenModel = loaded.screenModel == "muse-ember-1.1-free" ? "muse-ember-1.1" : loaded.screenModel; // retired id
                         if (!string.IsNullOrEmpty(loaded.jevModel)) cfg.jevModel = loaded.jevModel;
                         if (!string.IsNullOrEmpty(loaded.baseUrl)) cfg.baseUrl = loaded.baseUrl;
-                        cfg.jevEnabled = loaded.jevEnabled;
-                        cfg.clarifyEnabled = loaded.clarifyEnabled;
+                        cfg.jevFocus = loaded.jevFocus;
                         cfg.startAtLogin = loaded.startAtLogin;
                         cfg.apiKey = loaded.apiKey ?? "";
                         if (loaded.maxHistory > 0) cfg.maxHistory = loaded.maxHistory;
@@ -123,6 +133,12 @@ namespace JevPalette
             catch { }
         }
 
+        public static bool IsOpenCode(string baseUrl)
+        {
+            Uri u;
+            return Uri.TryCreate(baseUrl ?? "", UriKind.Absolute, out u) && u.Scheme == "https" && (u.Host == "opencode.ai" || u.Host.EndsWith(".opencode.ai"));
+        }
+
         public static void ResolveApiKey(AppConfig cfg, out string key, out string source)
         {
             key = "";
@@ -133,6 +149,8 @@ namespace JevPalette
                 source = "config";
                 return;
             }
+            // The OpenCode login must never be sent to another provider.
+            if (!IsOpenCode(cfg.baseUrl)) return;
             // Prefer the key used by the OpenCode CLI login; a stale shell env var must not shadow it.
             try
             {

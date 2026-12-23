@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace JevPalette
+namespace Inky
 {
     public class QuickResult
     {
@@ -12,8 +12,7 @@ namespace JevPalette
         public string Text;
     }
 
-    // Deterministic, zero-latency answers for requests Jev routes to "direct".
-    // Anything not handled here returns null so the caller escalates to the chat model.
+    // Deterministic, zero-latency answers. Anything not handled returns null and goes to the chat model.
     public static class QuickAnswers
     {
         static readonly TimeZoneInfo JakartaTz = ResolveJakarta();
@@ -112,6 +111,19 @@ namespace JevPalette
             if (to == "k") return c + 273.15;
             if (to == "r") return c * 4.0 / 5.0;
             return null;
+        }
+
+        static readonly Regex InstantRe = new Regex(
+            @"^(?:(?:sekarang\s+)?(?:jam|pukul)\s+berapa(?:\s+sekarang)?|(?:hari ini\s+)?(?:hari apa|tanggal berapa)(?:\s+(?:sekarang|hari ini))?" +
+            @"|(?:berapa\s+|hitung\s+)?-?[\d.,]+\s*%\s*(?:dari|of)\s*-?[\d.,]+" +
+            @"|(?:berapa\s+)?-?\d+(?:[.,]\d+)?\s*°?[a-z]+\s+(?:ke|to|berapa|jadi)\s+°?[a-z]+" +
+            @"|(?:berapa\s+|hitung\s+)?[\d\s+\-*/^%().,x×÷]+(?:berapa)?)\s*(?:ya|dong|sih)?\s*[?=]*$", RegexOptions.IgnoreCase);
+
+        /* Only when the whole question is one of these; "jam berapa toko buka?" belongs to the model. */
+        public static QuickResult AnswerInstant(string query, DateTime utcNow)
+        {
+            string q = (query ?? "").Trim();
+            return InstantRe.IsMatch(q) ? AnswerLocal(q, utcNow) : null;
         }
 
         public static QuickResult AnswerLocal(string query, DateTime utcNow)

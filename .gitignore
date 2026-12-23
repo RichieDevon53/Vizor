@@ -1,5 +1,6 @@
 # Local only: third-party skill copies and build output
 /skills/
+/.local/
 *.exe
 
 node_modules/

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace JevPalette
+namespace Inky
 {
     static class Program
     {
@@ -23,6 +23,8 @@ namespace JevPalette
                     if (a == "--show") showOnStart = true;
                     if (a == "--demo" && i + 1 < args.Length) PaletteForm.DemoState = args[++i];
                     if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];
+                    if (a == "--ask" && i + 1 < args.Length) PaletteForm.DemoAsk = args[++i];
+                    if (a == "--image" && i + 1 < args.Length) PaletteForm.DemoImage = args[++i];
                 }
             }
             try { SetProcessDPIAware(); } catch { }
@@ -40,7 +42,7 @@ namespace JevPalette
                 return 0;
             }
             bool created;
-            using (Mutex mutex = new Mutex(true, "JevPalette_SingleInstance_v1", out created))
+            using (Mutex mutex = new Mutex(true, "Inky_SingleInstance_v1", out created))
             {
                 if (!created) return 0;
                 Application.EnableVisualStyles();

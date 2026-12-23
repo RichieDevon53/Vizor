@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Timer = System.Windows.Forms.Timer;
+
+namespace Inky
+{
+    /* From question to written answer. The palette only takes the question; everything
+       after submit happens on the ink window in the corner. */
+    public partial class PaletteForm
+    {
+        class Ask
+        {
+            public string Query;
+            public ScreenShot Shot;          // null for a plain question
+            public Rectangle Area;
+            public StringBuilder Text = new StringBuilder();
+            public string Status = "", Meta = "", Error;
+            public bool Landed, Done;
+            public CancellationTokenSource Cts = new CancellationTokenSource();
+        }
+
+        Ask current;
+        ScreenShot shot;                     // attached to the next question
+        readonly InkWindow ink = new InkWindow();
+
+        /* --------------------------- asking --------------------------- */
+
+        void SubmitQuery(string raw)
+        {
+            string query = (raw ?? "").Trim();
+            if (query.Length == 0) return;
+            StartAsk(query, shot);
+        }
+
+        void StartAsk(string query, ScreenShot withShot)
+        {
+            CancelAsk();
+            Ask a = new Ask { Query = query, Shot = withShot, Area = Screen.FromPoint(Visible ? new Point(Left + Width / 2, Top + 8) : Cursor.Position).WorkingArea };
+            a.Status = withShot != null ? "Melihat layar" : "Berpikir";
+            current = a;
+            Point from = Visible ? PointToScreen(new Point((int)(MarkRect().X + MarkRect().Width / 2), (int)(MarkRect().Y + MarkRect().Height / 2))) : InkWindow.Landing(a.Area);
+            input.Text = "";
+            shot = null;
+            bool fly = Visible;
+            if (Visible) HidePalette(false);
+            ink.Dismiss(true);
+            // The request leaves now; the drop only covers time we would be waiting anyway.
+            Run(a);
+            Action land = delegate { if (current != a) return; a.Landed = true; ink.Begin(a.Area, a.Status); Sync(a); };
+            if (fly) DropFlight.Launch(from, InkWindow.Landing(a.Area), land); else land();
+        }
+
+        void CancelAsk()
+        {
+            if (current == null) return;
+            Ask a = current;
+            current = null;
+            try { a.Cts.Cancel(); } catch { }
+        }
+
+        async void Run(Ask a)
+        {
+            CancellationToken ct = a.Cts.Token;
+            try
+            {
+                QuickResult local = a.Shot == null ? QuickAnswers.AnswerInstant(a.Query, DateTime.UtcNow) : null;
+                if (local != null)
+                {
+                    a.Text.Append(local.Text);
+                    Complete(a, "lokal", 0, "local");
+                    return;
+                }
+                ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
+                if (string.IsNullOrEmpty(apiKey) && ConfigStore.IsOpenCode(cfg.baseUrl))
+                {
+                    Fail(a, "API key OpenCode belum ada. Isi di Pengaturan, atau login lewat `opencode auth login`.");
+                    return;
+                }
+                string model = cfg.model;
+                List<Dictionary<string, object>> msgs;
+                if (a.Shot != null)
+                {
+                    model = string.IsNullOrEmpty(cfg.screenModel) ? cfg.model : cfg.screenModel;
+                    string detail = await FocusCrop(a, ct);
+                    msgs = ApiClient.BuildImageAnswerMessages(a.Query, a.Shot.Base64, detail, a.Shot.Turns);
+                }
+                else msgs = ApiClient.BuildAnswerMessages(a.Query, recent);
+
+                ChatResult res = await ApiClient.StreamChatAsync(cfg, model, msgs, delegate(string piece)
+                {
+                    if (current != a) return;
+                    a.Text.Append(piece);
+                    Sync(a);
+                }, ct, a.Shot != null ? "low" : null);
+                if (ct.IsCancellationRequested) return;
+                if (a.Text.ToString().Trim().Length == 0) { Fail(a, "Model tidak mengirim jawaban. Coba lagi, atau ganti model di Pengaturan."); return; }
+                Complete(a, res.Model + "  " + Seconds(res.Ms), res.Ms, res.Model);
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) return;
+                Log("ask failed: " + ex.GetType().Name);
+                if (ex is HttpRequestException) Fail(a, "Tidak bisa terhubung ke server model. Cek internet atau alamat API, lalu coba lagi.");
+                else if (ex is OperationCanceledException) Fail(a, "Model terlalu lama merespons. Coba lagi, atau ganti model di Pengaturan.");
+                else Fail(a, ex.Message);
+            }
+        }
+
+        /* Jev points at the part of the screen the question is about, so small text there can be
+           sent at full resolution. Purely an extra: any failure falls back to the whole screen. */
+        async Task<string> FocusCrop(Ask a, CancellationToken ct)
+        {
+            if (!cfg.jevFocus || !a.Shot.Downscaled || !ConfigStore.IsOpenCode(cfg.baseUrl)) return null;
+            try
+            {
+                using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    limit.CancelAfter(4000);
+                    ScreenFocus f = await ApiClient.LocateAsync(cfg, a.Shot.Base64, a.Query, limit.Token);
+                    Rectangle r = ScreenShot.CropFor(f, a.Shot.Size);
+                    Log("jev focus visible=" + f.Visible.ToString("0.00") + " conf=" + f.Confidence.ToString("0.00") + " ms=" + f.Ms + " crop=" + (r.IsEmpty ? "none" : r.Width + "x" + r.Height));
+                    if (r.IsEmpty || ct.IsCancellationRequested) return null;
+                    a.Status = "Membaca detail";
+                    if (a.Landed && current == a) ink.SetStatus(a.Status);
+                    return a.Shot.Crop(r);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) throw;
+                Log("jev focus skipped: " + ex.GetType().Name);
+                return null;
+            }
+        }
+
+        void Complete(Ask a, string meta, long ms, string model)
+        {
+            string text = a.Text.ToString();
+            a.Done = true;
+            a.Meta = meta;
+            if (a.Shot != null) AddTurn(a.Shot.Turns, a.Query, text);
+            AddTurn(recent, a.Shot != null ? a.Query + " [tentang screenshot layar]" : a.Query, text);
+            SaveHistoryEntry(a.Query, a.Shot != null ? "screen" : (model == "local" ? "local" : "model"), model, text, ms);
+            Sync(a);
+        }
+
+        void Fail(Ask a, string message)
+        {
+            if (current != a) return;
+            a.Error = message;
+            a.Done = true;
+            Sync(a);
+        }
+
+        static void AddTurn(List<Turn> turns, string user, string assistant)
+        {
+            turns.Add(new Turn("user", user));
+            turns.Add(new Turn("assistant", assistant.Length > 1200 ? assistant.Substring(0, 1200) : assistant));
+            if (turns.Count > 6) turns.RemoveRange(0, turns.Count - 6);
+        }
+
+        /* Pushes whatever the request has so far onto the paper, once the drop has landed. */
+        void Sync(Ask a)
+        {
+            if (current != a || !a.Landed) return;
+            if (!a.Done)
+            {
+                ink.SetText(a.Text.ToString());
+                if (ink.Active && !stopShown) { stopShown = true; ink.SetActions("Berhenti", (Action)StopAsk); }
+                return;
+            }
+            stopShown = false;
+            if (a.Error != null)
+            {
+                string got = a.Text.Length > 0 ? a.Text + "\n\n" : "";
+                ink.Finish(got + "**Gagal menjawab**\n" + a.Error, "");
+                ink.SetActions("Coba lagi", (Action)delegate { StartAsk(a.Query, a.Shot); },
+                    "Pengaturan", (Action)delegate { ShowPalette(); OpenSettings(); },
+                    "Tutup", (Action)CloseInk);
+                return;
+            }
+            ShowDone(a.Text.ToString(), a.Meta, a.Shot);
+        }
+
+        bool stopShown;
+
+        void ShowDone(string text, string meta, ScreenShot withShot)
+        {
+            ink.Finish(text, meta);
+            ink.SetActions("Salin", (Action)delegate { CopyAnswer(text); },
+                "Tanya lagi", (Action)delegate { AttachShot(withShot); ShowPalette(); },
+                "Tutup", (Action)CloseInk);
+        }
+
+        void StopAsk()
+        {
+            Ask a = current;
+            stopShown = false;
+            CancelAsk();
+            if (a == null || a.Text.Length == 0) { ink.Dismiss(false); return; }
+            ShowDone(a.Text.ToString(), "dihentikan", a.Shot);
+        }
+
+        void CloseInk()
+        {
+            stopShown = false;
+            CancelAsk();
+            ink.Dismiss(false);
+        }
+
+        void CopyAnswer(string text)
+        {
+            bool ok = true;
+            try { Clipboard.SetText(text); } catch { ok = false; }
+            ink.Relabel(0, ok ? "Tersalin" : "Gagal menyalin");
+            Timer t = new Timer();
+            t.Interval = 1300;
+            t.Tick += delegate { t.Stop(); t.Dispose(); if (!ink.IsDisposed) ink.Relabel(0, "Salin"); };
+            t.Start();
+        }
+
+        void ShowSaved(HistoryEntry h)
+        {
+            CancelAsk();
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            HidePalette(false);
+            ink.Begin(wa, "");
+            ShowDone(h.answer ?? "", RelativeTime(h.ts), null);
+        }
+
+        /* --------------------------- screen --------------------------- */
+
+        void AttachShot(ScreenShot s)
+        {
+            shot = s;
+            thumb.Image = s == null ? null : s.Thumb;
+            thumb.Visible = s != null;
+            SetCue(s == null ? "Tanya apa saja" : "Tanya soal layar ini");
+            hasShot = s != null;
+        }
+
+        /* Captures first, then waits for a question. Nothing is sent until Enter. */
+        async void AskAboutScreen()
+        {
+            bool wasUp = Visible || ink.Visible;
+            CancelAsk();
+            stopShown = false;
+            ink.Dismiss(true);
+            if (Visible) HidePalette(true);
+            settingsOpen = false;
+            if (wasUp) await Task.Delay(180); // let the compositor drop our own windows first
+            try { AttachShot(ScreenShot.Take(Screen.FromPoint(Cursor.Position))); }
+            catch (Exception ex)
+            {
+                Log("capture failed: " + ex.GetType().Name);
+                ink.Begin(Screen.FromPoint(Cursor.Position).WorkingArea, "");
+                ink.Finish("**Layar tidak bisa diambil**\nCoba lagi. Aplikasi yang dilindungi kadang memblokir screenshot.", "");
+                ink.SetActions("Coba lagi", (Action)AskAboutScreen, "Tutup", (Action)CloseInk);
+                return;
+            }
+            ShowPalette();
+        }
+    }
+}

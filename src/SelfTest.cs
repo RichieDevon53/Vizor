@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace JevPalette
+namespace Inky
 {
     static class SelfTest
     {
@@ -51,26 +51,44 @@ namespace JevPalette
             Check(QuickAnswers.AnswerLocal("apa ibu kota indonesia?", fixedUtc) == null, "non-local returns null");
             Check(QuickAnswers.AnswerLocal("besok", fixedUtc) == null, "besok returns null");
 
-            List<string> opts = PaletteForm.ParseOptions("```json\n{\"question\":\"Maksudnya?\",\"options\":[\"A\",\"B\",\"C\"]}\n```");
-            Check(opts != null && opts.Count == 3 && opts[0] == "A", "clarify json parser");
-            Check(PaletteForm.ParseOptions("not json") == null, "clarify parser rejects junk");
-            Check(PaletteForm.ParseOptions("{\"options\":[\"only one\"]}") == null, "clarify parser requires 2+");
-
             uint mods, vk;
             Check(PaletteForm.ParseShortcut("CommandOrControl+Alt+Space", out mods, out vk) && mods == 3 && vk == 0x20, "shortcut parse");
             Check(!PaletteForm.ParseShortcut("Bogus+Key", out mods, out vk), "shortcut reject invalid");
             Check(PaletteForm.PrettyShortcut("CommandOrControl+Alt+Space") == "Ctrl+Alt+Space", "pretty shortcut");
 
-            // Build answer messages: system + recent + user with clarification
+            Check(QuickAnswers.AnswerInstant("jam berapa?", fixedUtc) != null, "instant time");
+            Check(QuickAnswers.AnswerInstant("jam berapa toko di bandung buka?", fixedUtc) == null, "time inside a real question goes to model");
+            Check(QuickAnswers.AnswerInstant("tes koneksi redis gimana", fixedUtc) == null, "greeting-like question goes to model");
+            Check(QuickAnswers.AnswerInstant("berapa 15% dari 200000", fixedUtc) != null, "instant percent");
+            Check(QuickAnswers.AnswerInstant("12 * 8", fixedUtc) != null, "instant arithmetic");
+            Check(QuickAnswers.AnswerInstant("10 km ke m", fixedUtc) != null, "instant unit");
+
             List<Turn> turns = new List<Turn>();
             turns.Add(new Turn("user", "halo"));
             turns.Add(new Turn("assistant", "hai"));
-            List<Dictionary<string, object>> msgs = ApiClient.BuildAnswerMessages("yang tadi", turns, "A");
-            Check(msgs.Count == 4 && (string)msgs[0]["role"] == "system" && msgs[3]["content"].ToString().Contains("Klarifikasi: pengguna memilih \"A\""), "answer messages");
+            Check(ApiClient.BuildAnswerMessages("yang tadi", turns).Count == 4, "answer messages");
+            List<Dictionary<string, object>> img = ApiClient.BuildImageAnswerMessages("ini apa", "AAA", "BBB", turns);
+            Check(img.Count == 4 && ((List<object>)img[3]["content"]).Count == 3, "screen follow-up keeps history, screen, and detail");
 
-            Dictionary<string, object> payload = ApiClient.BuildRoutePayload("jam berapa?", turns, fixedUtc);
-            Dictionary<string, object> qs = (Dictionary<string, object>)payload["questions"];
-            Check(qs.ContainsKey("mode") && qs.ContainsKey("local_intent"), "route payload questions");
+            // Markdown while streaming: every prefix must render without leaking markers.
+            string md = "## Judul\n\nIni **tebal**, *miring*, dan `kode`.\n- satu\n- dua\n```cs\nvar x = 1;\n```\nlihat [docs](https://a.b/c)";
+            bool leak = false;
+            for (int i = 1; i <= md.Length; i++)
+            {
+                string shown = Markdown.Plain(md.Substring(0, i), true);
+                if (shown.Contains("*") || shown.Contains("`") || shown.Contains("#")) { leak = true; Console.WriteLine("  leak at " + i + ": " + shown); }
+            }
+            Check(!leak, "streaming markdown never shows raw markers");
+            Check(Markdown.Plain(md, false) == "Judul\nIni tebal, miring, dan kode.\n\u2022 satu\n\u2022 dua\nvar x = 1;\nlihat docs", "markdown final text");
+            Check(Markdown.Plain("5 * 3 = 15 dan a*b*c", false) == "5 * 3 = 15 dan a*b*c", "literal asterisks survive");
+
+            ScreenFocus fo = ApiClient.ParseFocus("{\"answers\":{\"target\":{\"type\":\"box\",\"box\":{\"top\":0.73,\"bottom\":0.81,\"left\":0.14,\"right\":0.66},\"confidence\":0.37},\"visible\":{\"type\":\"noul\",\"noul\":1}}}");
+            System.Drawing.Rectangle crop = ScreenShot.CropFor(fo, new System.Drawing.Size(1920, 1080));
+            Check(crop.Left < 269 && crop.Right > 1267 && crop.Top < 789 && crop.Bottom > 874, "focus crop pads the box");
+            fo.Visible = 0.1;
+            Check(ScreenShot.CropFor(fo, new System.Drawing.Size(1920, 1080)).IsEmpty, "no crop when target is absent");
+
+            Check(ConfigStore.IsOpenCode("https://opencode.ai/zen/go/v1") && !ConfigStore.IsOpenCode("https://opencode.ai.evil.com/v1") && !ConfigStore.IsOpenCode("http://localhost:11434/v1"), "OpenCode login stays with OpenCode");
 
             Console.WriteLine("RESULT pass=" + pass + " fail=" + fail);
             return fail == 0 ? 0 : 1;
