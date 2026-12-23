@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T21:10:00+07:00",
+  "title": "Design System: Jev Palette",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#0A0A0A", "tonalRamp": ["#0A0A0A", "#141414", "#1C1C1C", "#242424", "#262626", "#3E3E3E", "#8A8A8A", "#F5F5F5"] },
+      "paper": { "role": "primary", "displayName": "Paper", "canonical": "#F5F5F5", "tonalRamp": ["#262626", "#3E3E3E", "#8A8A8A", "#A0A0A0", "#C6C6C6", "#CDCDCD", "#DEDEDE", "#F5F5F5"] }
+    },
+    "typographyMeta": {
+      "input": { "displayName": "Input", "purpose": "The question line; largest text in the app." },
+      "heading": { "displayName": "Heading", "purpose": "Markdown headings inside answers." },
+      "body": { "displayName": "Body", "purpose": "Answer text." },
+      "control": { "displayName": "Control", "purpose": "Buttons, options, switch captions, history titles." },
+      "label": { "displayName": "Label", "purpose": "Sentence-case field and section labels." },
+      "mono": { "displayName": "Mono", "purpose": "Keycaps, option indices, code only." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "window-in", "value": "240ms expo-out, opacity 0→1, rise 10px", "purpose": "Palette open." },
+      { "name": "window-out", "value": "130ms quad-in, opacity 1→0", "purpose": "Palette close; instant before screen capture." },
+      { "name": "height", "value": "170–320ms expo-out, distance-scaled, re-targets mid-flight", "purpose": "State changes and streaming answers." },
+      { "name": "hover", "value": "120ms in / 220ms out, cubic-out", "purpose": "Wash fades on every interactive control." },
+      { "name": "switch", "value": "220ms expo-out", "purpose": "Toggle knob slide." },
+      { "name": "caret-breath", "value": "cosine, 1200ms period, 18–100% opacity", "purpose": "Mark caret while busy; the one ambient motion." }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    { "name": "Primary Button", "kind": "button", "refersTo": "button-primary", "description": "Paper fill, ink text; one per view.", "html": "<button class=\"ds-btn-primary\">Simpan</button>", "css": ".ds-btn-primary{background:#F5F5F5;color:#0A0A0A;border:1px solid #F5F5F5;border-radius:7px;height:29px;padding:0 18px;font:400 11.3px 'Segoe UI Variable Text','Segoe UI',sans-serif;transition:background .12s}.ds-btn-primary:hover{background:#E1E1E1}.ds-btn-primary:active{background:#D4D4D4}.ds-btn-primary:focus-visible{outline:1px solid #F5F5F5;outline-offset:2px}" },
+    { "name": "Secondary Button", "kind": "button", "refersTo": "button-secondary", "description": "Raised, hairline outline; hover brightens.", "html": "<button class=\"ds-btn\">Salin</button>", "css": ".ds-btn{background:#141414;color:#C6C6C6;border:1px solid #262626;border-radius:7px;height:28px;padding:0 14px;font:400 11.3px 'Segoe UI Variable Text','Segoe UI',sans-serif;transition:all .12s}.ds-btn:hover{background:#1C1C1C;border-color:#3E3E3E;color:#F5F5F5}.ds-btn:active{background:#242424}.ds-btn:focus-visible{outline:1px solid #F5F5F5;outline-offset:2px}" },
+    { "name": "Field", "kind": "input", "refersTo": "field", "description": "Raised field, hairline brightens on focus.", "html": "<input class=\"ds-field\" value=\"CommandOrControl+Alt+Space\">", "css": ".ds-field{background:#141414;color:#DEDEDE;border:1px solid #262626;border-radius:7px;height:28px;padding:0 10px;font:400 12px 'Segoe UI Variable Text','Segoe UI',sans-serif;transition:border-color .16s}.ds-field:hover{border-color:#3E3E3E}.ds-field:focus-visible{outline:none;border-color:#A0A0A0}" },
+    { "name": "Option Row", "kind": "custom", "refersTo": "option-row", "description": "Clarification option with mono index keycap.", "html": "<button class=\"ds-opt\"><span class=\"ds-key\">1</span>Deploy ke Kubernetes</button>", "css": ".ds-opt{display:flex;align-items:center;gap:12px;width:100%;height:36px;background:#141414;color:#DEDEDE;border:1px solid #262626;border-radius:8px;padding:0 12px;font:400 12px 'Segoe UI Variable Text','Segoe UI',sans-serif;text-align:left;transition:all .12s}.ds-opt:hover{background:#1C1C1C;border-color:#3E3E3E;color:#F5F5F5}.ds-opt:active{background:#242424}.ds-opt:focus-visible{outline:1px solid #F5F5F5;outline-offset:2px}.ds-key{display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid #3E3E3E;border-radius:4px;color:#8A8A8A;font:400 10.5px 'Cascadia Mono',Consolas,monospace}" },
+    { "name": "Badge", "kind": "chip", "refersTo": "badge", "description": "Route/state pill; error inverts.", "html": "<span class=\"ds-badge\"><i></i>Jev → Pilihan</span> <span class=\"ds-badge ds-badge-err\"><i></i>Gagal</span>", "css": ".ds-badge{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 11px 0 10px;border:1px solid #3E3E3E;border-radius:999px;background:#0A0A0A;color:#C6C6C6;font:400 10.7px 'Segoe UI Variable Text','Segoe UI',sans-serif}.ds-badge i{width:6px;height:6px;border-radius:50%;background:#F5F5F5}.ds-badge-err{background:#F5F5F5;border-color:#F5F5F5;color:#0A0A0A}.ds-badge-err i{background:#0A0A0A}.ds-badge:hover{border-color:#8A8A8A}.ds-badge:focus-visible{outline:1px solid #F5F5F5}.ds-badge:active{opacity:.9}" },
+    { "name": "Keycap", "kind": "chip", "refersTo": "keycap", "description": "Shortcut hint in the header.", "html": "<kbd class=\"ds-kbd\">Ctrl+Alt+Space</kbd>", "css": ".ds-kbd{display:inline-grid;place-items:center;height:22px;padding:0 6px;border:1px solid #262626;border-radius:6px;color:#8A8A8A;background:#0A0A0A;font:400 10px 'Cascadia Mono',Consolas,monospace}.ds-kbd:hover{border-color:#3E3E3E}.ds-kbd:focus-visible{outline:1px solid #F5F5F5}.ds-kbd:active{color:#F5F5F5}" },
+    { "name": "Switch", "kind": "custom", "refersTo": "", "description": "Sliding switch; paper track when on.", "html": "<label class=\"ds-sw\"><input type=\"checkbox\" checked><span></span>Router Jev</label>", "css": ".ds-sw{display:inline-flex;align-items:center;gap:9px;color:#C6C6C6;font:400 11.7px 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer}.ds-sw input{position:absolute;opacity:0}.ds-sw span{position:relative;width:28px;height:16px;border-radius:8px;background:#141414;border:1px solid #3E3E3E;transition:background .22s cubic-bezier(.16,1,.3,1)}.ds-sw span::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#A0A0A0;transition:transform .22s cubic-bezier(.16,1,.3,1),background .22s}.ds-sw input:checked+span{background:#F5F5F5;border-color:#F5F5F5}.ds-sw input:checked+span::after{transform:translateX(12px);background:#0A0A0A}.ds-sw:hover{color:#F5F5F5}.ds-sw input:focus-visible+span{outline:1px solid #F5F5F5;outline-offset:2px}.ds-sw:active span{background:#1C1C1C}" }
+  ],
+  "narrative": {
+    "northStar": "Ink & Caret",
+    "overview": "Jev Palette is a sheet of ink that appears over whatever you are doing, takes one question, and gets out of the way. Everything is black, white, and the greys between. The only thing that ever moves on its own is the caret in the J_ mark: it breathes while Jev or a model is working and goes solid when the answer lands.",
+    "keyCharacteristics": [
+      "Pure monochrome: ink #0A0A0A surface, paper #F5F5F5 for the single strongest element per view.",
+      "One authored motion moment (the breathing caret) plus fluid structural motion (open, close, height, hover, switch).",
+      "Native-feeling density: 744 px wide, 64 px header, 18 px gutters.",
+      "Custom-painted controls only; no stock WinForms chrome, no system-blue selection."
+    ],
+    "rules": [
+      { "name": "The One Paper Rule", "body": "Each view has at most one filled paper element at rest (the primary button, the error badge, or an \"on\" switch group). Paper is emphasis; if two things are paper, neither is.", "section": "colors" },
+      { "name": "The No-Hue Rule", "body": "No hue ever enters the UI, including for errors and success. Errors invert (paper pill, ink text) and say Gagal; success says Tersimpan.", "section": "colors" },
+      { "name": "The Sentence Case Rule", "body": "No all-caps tracking labels. Section and field labels are sentence case at label size; hierarchy comes from grey value, not shouting.", "section": "typography" }
+    ],
+    "dos": [
+      "Do keep every colour on the ink → paper ramp in Theme; add a step there rather than inline Color.FromArgb.",
+      "Do run every state change through Motion.Run (time-based) and keep exits shorter than entries (130 ms vs 240 ms).",
+      "Do express state with shape + words (dot vs ring vs breathing, inverted pill for errors).",
+      "Do keep the caret as the only ambient animation.",
+      "Do render new states with JevPalette.exe --demo <state> --shot <png> before shipping and check --demo motion frame pacing in debug.log."
+    ],
+    "donts": [
+      "Don't introduce hues (no indigo, amber, cyan, violet, red, or green), including for errors or success.",
+      "Don't use Unicode glyphs (⚙, ✓, ×) as icons; draw strokes.",
+      "Don't use all-caps eyebrow labels.",
+      "Don't use stock WinForms Buttons, ComboBoxes, or bordered TextBoxes; they bring system blue and bright borders.",
+      "Don't call SelectAll() on visible inputs; system selection is blue. Put the caret at the end.",
+      "Don't blink anything on a hard on/off timer; ambient motion is a smooth cosine."
+    ]
+  }
+}

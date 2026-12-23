@@ -1,0 +1,61 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace JevPalette
+{
+    static class Program
+    {
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            bool showOnStart = false;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    string a = args[i];
+                    if (a == "--selftest") return SelfTest.Run();
+                    if (a == "--show") showOnStart = true;
+                    if (a == "--demo" && i + 1 < args.Length) PaletteForm.DemoState = args[++i];
+                    if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];
+                }
+            }
+            try { SetProcessDPIAware(); } catch { }
+            if (PaletteForm.DemoState != null)
+            {
+                // Dev-only preview: no mutex, tray, hotkeys or network; renders one seeded state.
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                PaletteForm demo = new PaletteForm();
+                System.Windows.Forms.Timer dt = new System.Windows.Forms.Timer();
+                dt.Interval = 300;
+                dt.Tick += delegate { dt.Stop(); demo.RunDemo(); };
+                dt.Start();
+                Application.Run(demo);
+                return 0;
+            }
+            bool created;
+            using (Mutex mutex = new Mutex(true, "JevPalette_SingleInstance_v1", out created))
+            {
+                if (!created) return 0;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                PaletteForm form = new PaletteForm();
+                if (showOnStart)
+                {
+                    System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+                    t.Interval = 500;
+                    t.Tick += delegate { t.Stop(); form.ShowNow(); };
+                    t.Start();
+                }
+                Application.Run(form);
+            }
+            return 0;
+        }
+    }
+}

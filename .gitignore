@@ -1,0 +1,11 @@
+# Local only: third-party skill copies and build output
+/skills/
+*.exe
+
+node_modules/
+dist/
+out/
+*.log
+.env
+.env.*
+.DS_Store
