@@ -52,7 +52,16 @@ namespace Vizor.Deck
 
         public bool Shown { get { return hud.Visible; } }
         public bool Recording { get { return iris.Live && iris.State != "finishing"; } }
-        public Rectangle Bounds { get { return hud.Visible ? hud.Bounds : Rectangle.Empty; } }
+        // The room answers must leave free: the widget and the wider cards that can join it at any moment.
+        public Rectangle Bounds
+        {
+            get
+            {
+                if (!hud.Visible && cards.Count == 0) return Rectangle.Empty;
+                Rectangle a = Screen.FromRectangle(hud.Bounds).WorkingArea; int w = Card.Wide * PixelForm.K;
+                return new Rectangle(Math.Max(a.X, hud.Right - w), hud.Top, w, hud.Height);
+            }
+        }
         public void Toggle() { if (hud.Visible) hud.Hide(); else { hud.Show(); hud.Place(); } shown = hud.Visible; Save(); }
         public void Reveal() { if (!hud.Visible) Toggle(); if (hud.Collapsed) { hud.Collapsed = false; hud.Build(); Save(); } }
         public void Mute() { Px.Sound = !Px.Sound; Save(); if (Px.Sound) Px.Blip("done"); hud.Invalidate(); }

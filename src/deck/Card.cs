@@ -10,7 +10,7 @@ namespace Vizor.Deck
     // One notification. Prompts stay until answered; finished turns leave by themselves.
     class Card : PixelForm
     {
-        const int Wide = 420, MaxLines = 9;
+        public const int Wide = 420; const int MaxLines = 9;
         public readonly Prompt Q; public readonly Sess S; readonly bool sticky;
         public Action<Card> Gone = delegate { }; public Func<Prompt, string, System.Threading.Tasks.Task> Answer;
         readonly Timer clock = new Timer(); readonly DateTime born = DateTime.Now; DateTime hideAt;
