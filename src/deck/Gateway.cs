@@ -132,7 +132,7 @@ namespace Vizor.Deck
             await sending.WaitAsync();
             try { await w.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Text, true, CancellationToken.None); }
             finally { sending.Release(); }
-            if (await Task.WhenAny(t.Task, Task.Delay(20000)) != t.Task)
+            if (await Task.WhenAny(t.Task, Task.Delay(90000)) != t.Task)   // the gateway can stand still for half a minute while it builds an agent
             {
                 TaskCompletionSource<Dictionary<string, object>> x; calls.TryRemove(id, out x);
                 w.Abort(); throw new TimeoutException(method + " timed out");
@@ -165,13 +165,15 @@ namespace Vizor.Deck
             {
                 try
                 {
-                    if (s.Epoch == null)
+                    bool first = s.Epoch == null;
+                    if (first)
                     {
                         // First sight: learn the epoch, then replay a little history for the current activity and open prompts.
                         object head = await Call("session.events.since", P("session_id", s.Id));
-                        s.Epoch = J.Str(head, "replay_epoch"); s.Cursor = Math.Max(0, J.Num(head, "last_sequence") - 200);
+                        s.Epoch = J.Str(head, "replay_epoch"); s.Cursor = Math.Max(0, J.Num(head, "last_sequence") - 400);
                     }
                     bool ok = T.Events(s, await Call("session.events.since", P("session_id", s.Id, "replay_epoch", s.Epoch, "last_sequence", s.Cursor)));
+                    if (first && s.Active) await Began(s);
                     if (s.Status != "waiting") asked.Remove(s.Id);
                     else if ((!ok || s.Prompts.Count == 0) && asked.Add(s.Id)) await Snapshot(s);
                 }
@@ -193,19 +195,57 @@ namespace Vizor.Deck
             }
         }
 
-        async Task<object> Resume(string sid) { return await Call("session.resume", P("session_id", sid, "omit_messages", true)); }
+        // Attach, do one thing, detach. One at a time: a late detach would end the attachment of the next visit.
+        readonly SemaphoreSlim visit = new SemaphoreSlim(1);
+        async Task<object> Visit(string sid, bool messages, Func<object, Task<object>> go)
+        {
+            await visit.WaitAsync();
+            try
+            {
+                object snap = await Call("session.resume", messages ? P("session_id", sid) : P("session_id", sid, "omit_messages", true)), r = snap; Exception bad = null;
+                try { if (go != null) r = await go(snap); } catch (Exception e) { bad = e; }
+                await Detach(sid, snap);
+                if (bad != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(bad).Throw();
+                return r;
+            }
+            finally { visit.Release(); }
+        }
         async Task Detach(string sid, object snap)
         {
             try { await Call("session.detach", P("session_id", sid, "subscription_id", J.Str(snap, "subscription_id"))); }
             catch (Exception e) { Log.Write("detach: " + e.Message); }
         }
 
+        async Task Began(Sess s)
+        {
+            Tracker.CatchUp(s, await Visit(s.Id, true, null));
+        }
+
         // A session that was already waiting before its request was in our reach: ask for the open prompts once.
         async Task Snapshot(Sess s)
         {
-            object snap = await Resume(s.Id);
-            foreach (object p in J.List(J.Get(snap, "prompts"))) T.Open(s, Tracker.Read(p));
-            await Detach(s.Id, snap);
+            foreach (object p in J.List(J.Get(await Visit(s.Id, false, null), "prompts"))) T.Open(s, Tracker.Read(p));
+        }
+
+        // A new instruction. While a turn runs it waits its turn. The same id sent twice is taken once.
+        public async Task<string> Tell(Sess s, string text, string id)
+        {
+            return await Act(s, "reply", snap => Call("prompt.submit", P("session_id", s.Id, "submission_id", id, "text", text)));
+        }
+        // Stops the turn that is running now; what is queued stays queued until the next instruction.
+        public async Task<string> Stop(Sess s)
+        {
+            long gen = s.Gen;   // taken at the click: Hermes refuses it when another turn has begun since
+            return await Act(s, "stop", snap => Call("session.interrupt", P("session_id", s.Id, "execution_generation", gen > 0 ? gen : J.Num(snap, "execution_generation"), "hold_queue", true)));
+        }
+        async Task<string> Act(Sess s, string what, Func<object, Task<object>> go)
+        {
+            try
+            {
+                await Visit(s.Id, false, go);
+                Log.Write(what + " sent"); return "";
+            }
+            catch (Exception e) { Log.Write(what + " failed: " + e.Message); return e.Message == "stale_generation" ? "That turn is already over." : e is Refused ? "Hermes refused it: " + e.Message : "Not confirmed, try again."; }
         }
 
         // The gateway matches the exact prompt id and generation, so a late click can never answer a newer prompt.
@@ -215,14 +255,8 @@ namespace Vizor.Deck
             p.Sending = true; p.Error = ""; Changed();
             try
             {
-                object snap = await Resume(p.Sid);
-                string status;
-                try
-                {
-                    status = J.Str(await Call(p.Kind == "clarify" ? "clarify.respond" : "approval.respond",
-                        P("session_id", p.Sid, "execution_generation", p.Gen, "prompt_id", p.Id, p.Kind == "clarify" ? "answer" : "choice", value)), "status");
-                }
-                finally { Task ignored = Detach(p.Sid, snap); }
+                string status = J.Str(await Visit(p.Sid, false, snap => Call(p.Kind == "clarify" ? "clarify.respond" : "approval.respond",
+                    P("session_id", p.Sid, "execution_generation", p.Gen, "prompt_id", p.Id, p.Kind == "clarify" ? "answer" : "choice", value))), "status");
                 Log.Write("answer " + p.Kind + " -> " + status);
                 Sess s; if (T.All.TryGetValue(p.Sid, out s)) T.Close(s, p);
             }

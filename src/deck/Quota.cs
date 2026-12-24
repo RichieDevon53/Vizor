@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Vizor.Deck
 {
-    class Window { public string Label = ""; public double Used; public DateTime Reset; }
+    class Window { public string Label = ""; public double Used; public DateTime Reset, Out; }   // Out: when it runs dry at the present pace, if that comes before the reset
     class Plan { public string Name = "", Source = "", Problem = ""; public DateTime At; public List<Window> Windows = new List<Window>(); }
 
     // What is left of each subscription. The tools that own the logins are asked for their usage report;
@@ -20,19 +20,48 @@ namespace Vizor.Deck
         public List<Plan> Plans = new List<Plan>(); public bool Busy; public Action Changed = delegate { };
         public bool Alarm { get { return Plans.Any(p => p.Windows.Any(w => w.Used >= 0.9 && w.Reset > DateTime.Now)); } }
         DateTime asked = DateTime.MinValue;
+        static readonly string Past = Path.Combine(ConfigStore.DataDir, "quota-history.json");
+        readonly Dictionary<string, List<double[]>> seen = new Dictionary<string, List<double[]>>();   // { unix time, share used }
+
+        // A straight line through the recent readings. Reports come in whole percents, so small moves say nothing.
+        public static DateTime Forecast(List<double[]> past, string label, DateTime reset)
+        {
+            if (past.Count < 2) return DateTime.MinValue;
+            double[] now = past[past.Count - 1]; double back = label == "5 hours" ? 2 * 3600 : label == "Week" ? 48 * 3600 : 7 * 86400;
+            double[] from = past.First(p => now[0] - p[0] <= back); double dt = now[0] - from[0], rise = now[1] - from[1];
+            if (dt < back / 6 || rise < 0.03 || now[1] >= 1) return DateTime.MinValue;
+            DateTime at = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(now[0] + (1 - now[1]) * dt / rise).ToLocalTime();
+            return at < reset ? at : DateTime.MinValue;
+        }
+        public static void Note(List<double[]> past, double unix, double used)
+        {
+            if (past.Count > 0 && used < past[past.Count - 1][1] - 0.02) past.Clear();   // the window started over
+            past.Add(new[] { unix, used }); past.RemoveAll(p => unix - p[0] > 8 * 86400);
+        }
+        void Judge(Plan p, bool note)
+        {
+            foreach (Window w in p.Windows)
+            {
+                string key = p.Name + "/" + w.Label; List<double[]> l; if (!seen.TryGetValue(key, out l)) seen[key] = l = new List<double[]>();
+                if (note) Note(l, Tracker.Unix(DateTime.UtcNow), w.Used);
+                w.Out = Forecast(l, w.Label, w.Reset);
+            }
+        }
 
         // name -> Hermes provider, or "agy" for the Antigravity CLI
         public Quota(object sources)
         {
             Dictionary<string, object> d = sources as Dictionary<string, object>; if (d == null) return;
             foreach (KeyValuePair<string, object> s in d) Plans.Add(new Plan { Name = s.Key, Source = Convert.ToString(s.Value) });
+            try { if (File.Exists(Past)) foreach (KeyValuePair<string, object> k in J.Obj(File.ReadAllText(Past))) seen[k.Key] = J.List(k.Value).Select(x => J.List(x).Select(n => Convert.ToDouble(n)).ToArray()).ToList(); }
+            catch (Exception e) { Log.Write("quota history: " + e.GetType().Name); }
             try
             {
                 if (!File.Exists(File_)) return; object old = J.Obj(File.ReadAllText(File_, Encoding.UTF8));
                 foreach (Plan p in Plans)
                 {
                     object o = J.Get(old, p.Name); if (o == null || J.Str(o, "source") != p.Source) continue;
-                    p.At = new DateTime((long)J.Num(o, "at")); p.Windows = Parse(p.Source, J.Str(o, "report"));
+                    p.At = new DateTime((long)J.Num(o, "at")); p.Windows = Parse(p.Source, J.Str(o, "report")); Judge(p, false);
                 }
             }
             catch (Exception e) { Log.Write("quota cache: " + e.GetType().Name); }
@@ -96,14 +125,14 @@ namespace Vizor.Deck
                     if (w.Count == 0) { q.Problem = "no usage report"; Log.Write("quota " + q.Name + ": no usage report"); }
                     else
                     {
-                        q.Windows = w; q.At = DateTime.Now; q.Problem = "";
+                        q.Windows = w; q.At = DateTime.Now; q.Problem = ""; Judge(q, true);
                         Dictionary<string, object> k = new Dictionary<string, object>(); k["source"] = q.Source; k["at"] = q.At.Ticks; k["report"] = text; keep[q.Name] = k;
                     }
                 }
                 catch (Exception e) { Exception r = e is AggregateException ? e.InnerException : e; q.Problem = r is TimeoutException ? "timed out" : "could not check"; Log.Write("quota " + q.Name + ": " + r.GetType().Name); }
                 Changed();
             }
-            try { File.WriteAllText(File_, J.Text(keep), new UTF8Encoding(false)); } catch (Exception e) { Log.Write("quota save: " + e.GetType().Name); }
+            try { File.WriteAllText(File_, J.Text(keep), new UTF8Encoding(false)); File.WriteAllText(Past, J.Text(seen), new UTF8Encoding(false)); } catch (Exception e) { Log.Write("quota save: " + e.GetType().Name); }
             Busy = false; Changed();
         }
         public async void Run() { while (Plans.Count > 0) { if ((DateTime.Now - asked).TotalMinutes >= Minutes) Refresh(); await Task.Delay(30000); } }

@@ -160,6 +160,8 @@ namespace Vizor.Deck
                 {
                     g.DrawPolygon(p, new[] { new PointF(x + 6, y + 1.2f), new PointF(x + 10.8f, y + 6), new PointF(x + 6, y + 10.8f), new PointF(x + 1.2f, y + 6) }); g.DrawLine(p, x + 6, y + 3.6f, x + 6, y + 8.4f);
                 }
+                else if (kind == "open") g.DrawRectangle(p, x + 1.5f, y + 1.5f, 9, 9);
+                else if (kind == "tick") { g.DrawRectangle(p, x + 1.5f, y + 1.5f, 9, 9); g.DrawLines(p, new[] { new PointF(x + 3.8f, y + 6.2f), new PointF(x + 5.4f, y + 7.8f), new PointF(x + 8.3f, y + 4.4f) }); }
                 else if (kind == "done") { g.DrawEllipse(p, x + 1.5f, y + 1.5f, 9, 9); g.DrawLines(p, new[] { new PointF(x + 3.8f, y + 6.2f), new PointF(x + 5.4f, y + 7.8f), new PointF(x + 8.3f, y + 4.4f) }); }
                 else if (kind == "fail") g.DrawPolygon(p, new[] { new PointF(x + 6, y + 1.6f), new PointF(x + 10.5f, y + 9.8f), new PointF(x + 1.5f, y + 9.8f) });
                 else { g.DrawLines(p, new[] { new PointF(x + 4.2f, y + 1.8f), new PointF(x + 1.8f, y + 1.8f), new PointF(x + 1.8f, y + 10.2f), new PointF(x + 4.2f, y + 10.2f) }); g.DrawLines(p, new[] { new PointF(x + 7.8f, y + 1.8f), new PointF(x + 10.2f, y + 1.8f), new PointF(x + 10.2f, y + 10.2f), new PointF(x + 7.8f, y + 10.2f) }); g.DrawLine(p, x + 4.2f, y + 6, x + 7.8f, y + 6); }
@@ -352,6 +354,17 @@ namespace Vizor.Deck
                 Fill(g, i == s.Pulse.Length - 1 ? hot : A(T.Fg3, 0.7), right - (s.Pulse.Length - i) * 3, bottom - h, 2, h);
             }
         }
+        // One segment per step of the plan: finished ones lit, the running one breathing.
+        public static void Steps(Graphics g, Sess s, float x, float y, float w, Color hot, double ms)
+        {
+            int n = s.Steps.Count; if (n == 0) return;
+            float gap = n > 40 ? 0 : 2, seg = (w - gap * (n - 1)) / n; Step now = s.Active ? s.Now : null; int i = 0;
+            foreach (Step p in s.Steps.OrderBy(k => k.Done ? 0 : k == now ? 1 : 2))
+            {
+                float a = (float)Math.Round(x + i * (seg + gap)), b = (float)Math.Round(x + i * (seg + gap) + seg); i++;
+                Fill(g, p.Done ? A(hot, 0.85) : p == now ? A(hot, 0.4 + 0.18 * Math.Sin(ms * 0.004)) : T.Strong, a, y, Math.Max(1, b - a), 2);
+            }
+        }
         // The meter slider of the original: 1 px bars, lit up to the value, white head.
         public static void Meter(Graphics g, Rectangle r, double value, Color lit)
         {
@@ -393,7 +406,7 @@ namespace Vizor.Deck
         class Row { public double Y = -1, H = Base, Att, Surge = 1, Wave; public string Status = ""; public DateTime Born = DateTime.Now, Open = DateTime.MinValue; }
         readonly Dictionary<string, Row> rows = new Dictionary<string, Row>();
         readonly DateTime start = DateTime.Now;
-        public string Focus = ""; public double Lens; public PointF Mouse; bool settled;
+        public Pace Pace; public string Focus = ""; public double Lens; public PointF Mouse; bool settled;
         public static int Height(int n) { return Top + (n == 0 ? 40 : n * (Base + Gap) + Budget) + Foot; }
         public bool Busy { get; private set; }
 
@@ -459,17 +472,26 @@ namespace Vizor.Deck
                 else He.Glyph(g, kind, kind == "idle" ? t.Fg3 : hot, b.X + 14, b.Y + 17, PixelForm.Motion ? ms : 0);
                 He.Print(g, He.Fit(Tracker.Name(s), He.Name, right - ww - 10 - b.X - 40), He.Name, kind == "idle" && r.Att < 0.5 ? t.Fg2 : t.Fg, hot, b.X + 40, b.Y + 6, age, 0, 170);
                 He.Text(g, when, He.Small, t.Fg3, right - ww, b.Y + 8);
-                string line = wait ? Need(s) : s.Status == "starting" ? "starting" : s.Active ? s.DoingText : kind == "done" ? "done" : kind == "fail" ? (Tracker.Failed(s) ? "failed" : "stopped") : "idle";
-                He.Print(g, He.Fit(line, He.Small, right - b.X - 40 - (s.Active ? 34 : 0)), He.Small, wait || kind == "fail" ? hot : kind == "done" ? t.Accent : s.Active ? t.Fg2 : t.Fg3, hot, b.X + 40, b.Y + 25, age, 20, 220);
+                bool plan = s.Steps.Count > 0 && kind != "idle"; Step now = s.Now; string count = plan ? s.Done + "/" + s.Steps.Count : "";
+                double quiet = s.Quiet; if (quiet > 0) hot = t.Tension;
+                string line = wait ? Need(s) : quiet > 0 ? "quiet for " + Hud.Ago(quiet) + ", " + s.DoingText : s.Status == "starting" ? "starting" : s.Active ? (plan ? count + " " + (now == null ? "steps done, " + s.DoingText : now.Text) : s.DoingText) : kind == "done" ? "done" + (s.Took >= 1 ? " in " + Hud.Ago(s.Took) : "") + (plan ? ", " + count + " steps" : "") : kind == "fail" ? (Tracker.Failed(s) ? "failed" : "stopped") : "idle";
+                He.Print(g, He.Fit(line, He.Small, right - b.X - 40 - (s.Active ? 34 : 0)), He.Small, wait || quiet > 0 || kind == "fail" ? hot : kind == "done" ? t.Accent : s.Active ? t.Fg2 : t.Fg3, hot, b.X + 40, b.Y + 25, age, 20, 220);
+                if (plan) He.Steps(g, s, b.X + 40, b.Y + 41, right - b.X - 40, hot, PixelForm.Motion ? ms : 0);
                 if (s.Active) He.Pulse(g, s, right, b.Y + 37, hot, age);
                 if (r.H > Base + 20)
                 {
-                    float y = b.Y + Base; He.Fill(g, t.Border, b.X + 10, y, b.Width - 20, 1);
+                    float y = b.Y + Base; bool run = plan && s.Active && !wait; if (!plan) He.Fill(g, t.Border, b.X + 10, y, b.Width - 20, 1);
                     string about = s.Prompts.Count > 0 ? s.Prompts[0].Text : s.LastReply == "" ? "No reply yet." : s.LastReply;
-                    List<string> l = He.Wrap(He.Fit(about, He.Prose, (b.Width - 24) * 1.85f), He.Prose, b.Width - 22);
-                    for (int k = 0; k < Math.Min(2, l.Count); k++) He.Print(g, l[k], He.Prose, t.Fg2, hot, b.X + 11, y + 7 + k * 17, open, k * 60, 200);
+                    if (run)
+                    {
+                        He.Print(g, He.Fit(s.DoingText, He.Small, b.Width - 22), He.Small, t.Fg2, hot, b.X + 11, y + 9, open, 0, 200);
+                        He.Print(g, He.Fit(s.Next == null ? "Last step" : "Next: " + s.Next.Text, He.Prose, b.Width - 22), He.Prose, t.Fg2, hot, b.X + 11, y + 25, open, 60, 200);
+                    }
+                    else { List<string> l = He.Wrap(He.Fit(about, He.Prose, (b.Width - 24) * 1.85f), He.Prose, b.Width - 22);
+                    for (int k = 0; k < Math.Min(2, l.Count); k++) He.Print(g, l[k], He.Prose, t.Fg2, hot, b.X + 11, y + 7 + k * 17, open, k * 60, 200); }
                     string dir = s.Cwd.TrimEnd('\\', '/'); dir = dir == "" ? "no folder" : dir.EndsWith(":") ? dir + "\\" : dir.Substring(dir.LastIndexOfAny(new[] { '\\', '/' }) + 1);
-                    string tag = wait ? "CLICK TO ANSWER" : "LAST REPLY"; float tw = He.Width(tag, He.SmallB);
+                    string left = s.Active && !wait && Pace != null ? Pace.Say(s) : ""; if (left != "") dir = left;
+                    string tag = wait ? "CLICK TO ANSWER" : run ? s.Done + " OF " + s.Steps.Count + " DONE, " + 100 * s.Done / s.Steps.Count + "%" : "LAST REPLY"; float tw = He.Width(tag, He.SmallB);
                     He.Print(g, He.Fit(dir, He.Small, b.Width - 34 - tw), He.Small, t.Fg3, hot, b.X + 11, y + 50, open, 55, 165);
                     He.Print(g, tag, He.SmallB, hot, t.Fg, right - tw, y + 50, open, 55, 230);
                 }

@@ -17,12 +17,28 @@ namespace Vizor.Deck
         public List<string> Choices = new List<string>();
     }
 
+    class Step { public string Text = ""; public bool Done, Now; }
+
     class Sess
     {
         public string Head = "";            // card heading, when it is not a session reply
         public string Id, Title = "", Status = "idle", Cwd = "", LastReply = "", Activity = "", Outcome = "";
         public double LastActive;
         public DateTime Since = DateTime.Now;
+        public string Draft = "", SentText = "", SentId = "";   // a reply that was typed but not sent, and the last one tried
+        public long Gen;                    // the turn on show; a stop is only meant for this one
+        public DateTime HeardAt = DateTime.Now; public bool Nudged; public readonly HashSet<string> Tools = new HashSet<string>();   // tools running now
+        // Long commands are normal, long silence between them is not.
+        public double Quiet { get { double q = (DateTime.Now - HeardAt).TotalSeconds; return Status == "working" && q >= (Tools.Count > 0 ? 12 : 5) * 60 ? q : 0; } }
+        public DateTime AskedAt = DateTime.MinValue; public double Paused;   // seconds this turn waited for a person
+        public double Worked { get { return (DateTime.Now - Since).TotalSeconds - Paused - (Status == "waiting" ? (DateTime.Now - AskedAt).TotalSeconds : 0); } }
+        public readonly List<double[]> Marks = new List<double[]>();       // see Pace
+        public void Begin() { Steps.Clear(); Marks.Clear(); Tools.Clear(); Paused = 0; Took = 0; Nudged = false; Since = HeardAt = AskedAt = DateTime.Now; }
+        public double Took;                 // seconds the last turn ran, 0 = not seen from here
+        public List<Step> Steps = new List<Step>();   // the agent's own to-do list, only when it was written this turn
+        public int Done { get { return Steps.Count(x => x.Done); } }
+        public Step Now { get { return Steps.FirstOrDefault(x => x.Now) ?? Steps.FirstOrDefault(x => !x.Done); } }
+        public Step Next { get { Step n = Now; return Steps.FirstOrDefault(x => !x.Done && x != n); } }
         public readonly int[] Pulse = new int[8];   // events per poll, newest last
         public bool Unseen;                 // finished and not looked at yet
         public string Epoch = null;
@@ -63,6 +79,8 @@ namespace Vizor.Deck
     {
         public readonly Dictionary<string, Sess> All = new Dictionary<string, Sess>();
         public Action<Sess> Finished = delegate { };
+        public Action<Sess> Silent = delegate { }, Heard = delegate { };
+        public readonly Pace Pace = new Pace();
         public Action<Prompt> Opened = delegate { };
         public Action<Prompt> Settled = delegate { };
 
@@ -83,8 +101,11 @@ namespace Vizor.Deck
                 bool wasActive = s.Active;
                 if (now != before)
                 {
-                    if (!wasActive || now == "idle") s.Since = DateTime.Now;
-                    if (!wasActive) { s.Unseen = false; s.Outcome = ""; s.Activity = "thinking"; s.Act = "think"; s.Tool = ""; }
+                    if (before == "waiting") s.Paused += (DateTime.Now - s.AskedAt).TotalSeconds;
+                    if (now == "waiting") s.AskedAt = DateTime.Now; else s.HeardAt = DateTime.Now;
+                    if (wasActive && now == "idle") s.Took = (DateTime.Now - s.Since).TotalSeconds;
+                    if (now == "idle") s.Since = DateTime.Now;
+                    if (!wasActive) { s.Begin(); s.Unseen = false; s.Outcome = ""; s.Activity = "thinking"; s.Act = "think"; s.Tool = ""; }
                     s.Status = now;
                 }
                 if (s.Active || wasActive) read.Add(s);
@@ -104,6 +125,8 @@ namespace Vizor.Deck
             s.Cursor = J.Num(result, "last_sequence");
             List<object> events = J.List(J.Get(result, "events"));
             Array.Copy(s.Pulse, 1, s.Pulse, 0, 7); s.Pulse[7] = events.Count;
+            if (events.Count > 0) { s.HeardAt = DateTime.Now; if (s.Nudged) { s.Nudged = false; Heard(s); } }
+            foreach (object ev in events) s.Gen = Math.Max(s.Gen, J.Num(ev, "execution_generation"));
             foreach (object ev in events) Event(s, J.Str(ev, "type"), J.Get(ev, "payload"));
             HashSet<string> open = new HashSet<string>();
             foreach (object q in J.List(J.Get(result, "open_requests")))
@@ -120,8 +143,36 @@ namespace Vizor.Deck
             return !J.Yes(result, "snapshot_required");
         }
 
+        // Cancelled items and headings over subtasks are not work of their own.
+        public static List<Step> Plan(object todos)
+        {
+            List<object> l = J.List(todos); HashSet<string> heads = new HashSet<string>(l.Select(x => J.Str(x, "parent")));
+            return l.Where(x => J.Str(x, "status") != "cancelled" && !(J.Str(x, "id") != "" && heads.Contains(J.Str(x, "id"))))
+                .Select(x => new Step { Text = J.Str(x, "content"), Done = J.Str(x, "status") == "completed", Now = J.Str(x, "status") == "in_progress" }).ToList();
+        }
+
+        // A turn that was already running when it was first seen: its real start, and the plan it wrote since.
+        public static void CatchUp(Sess s, object snap)
+        {
+            List<object> m = J.List(J.Get(snap, "messages"));
+            int at = m.FindLastIndex(x => J.Str(x, "role") == "user" && J.Str(x, "display_kind") == "");   // display_kind marks a message added mid-turn
+            if (at < 0) return;
+            double t = J.Dbl(m[at], "timestamp");
+            if (t > 0) s.Since = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(t).ToLocalTime(); s.Marks.Clear();   // replayed events carry no time, so their marks are worthless
+            if (s.Steps.Count == 0 && m.Skip(at).Any(x => J.Str(x, "role") == "tool" && (J.Str(x, "name") + J.Str(x, "tool_name")).Contains("todo")))
+                s.Steps = Plan(J.Get(J.Get(snap, "todo_state"), "todos"));
+        }
+
         void Event(Sess s, string type, object p)
         {
+            if (type == "todo.updated")
+            {
+                s.Steps = Plan(J.Get(p, "todos")); double[] m = s.Marks.LastOrDefault();
+                if (s.Done > 0 && s.Done < s.Steps.Count && (m == null || m[1] != s.Done || m[2] != s.Steps.Count)) s.Marks.Add(new[] { Math.Max(1, s.Worked), s.Done, s.Steps.Count });
+                return;
+            }
+            if (type == "message.start") s.Begin();
+            if (type == "tool.start") s.Tools.Add(J.Str(p, "tool_id")); else if (type == "tool.complete") s.Tools.Remove(J.Str(p, "tool_id")); else if (type == "message.complete") s.Tools.Clear();
             if (type == "tool.start") { s.Activity = s.ToolText = Describe(J.Str(p, "name"), J.Str(p, "context")); s.Act = s.Tool = Sort(J.Str(p, "name")); s.ToolAt = DateTime.Now; }
             else if (type == "tool.complete" || type == "reasoning.delta" || type == "message.start") { s.Activity = "thinking"; s.Act = "think"; }
             else if (type == "message.delta") { s.Activity = "writing the reply"; s.Act = "write"; }
@@ -155,12 +206,17 @@ namespace Vizor.Deck
         }
         public void Close(Sess s, Prompt p) { if (s.Prompts.Remove(p)) Settled(p); }
 
+        public DateTime polled = DateTime.Now;
         // After the events of a poll are in: a turn that ended is a notification.
         public void EndOfPoll(List<Sess> read)
         {
+            // The computer slept or the gateway was away: nobody could have been heard, and nobody worked.
+            double away = (DateTime.Now - polled).TotalSeconds; polled = DateTime.Now;
+            if (away > 120) foreach (Sess s in All.Values) { s.HeardAt = DateTime.Now; if (s.Status == "working") s.Paused += away; }
             foreach (Sess s in read)
             {
-                if (s.Active) continue;
+                if (s.Active) { if (s.Quiet > 0 && !s.Nudged) { s.Nudged = true; Silent(s); } continue; }
+                Pace.Learn(s);
                 foreach (Prompt p in s.Prompts.ToList()) Close(s, p);
                 s.LastActive = Unix(DateTime.UtcNow);
                 s.Unseen = true; Finished(s);

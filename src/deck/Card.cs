@@ -11,17 +11,20 @@ namespace Vizor.Deck
     class Card : PixelForm
     {
         public const int Wide = 420; const int MaxLines = 9;
-        public readonly Prompt Q; public readonly Sess S; readonly bool sticky;
+        public readonly Prompt Q; public readonly Sess S; readonly bool sticky; public readonly bool Notice;
+        public Action<Sess> Reply = delegate { }; public Func<Sess, System.Threading.Tasks.Task<string>> Halt; string note = ""; bool halting;
+        // Only a real session can be answered; the minutes of a meeting cannot.
+        bool Talk { get { return S != null && S.Id != null && S.Head == ""; } }
         public Action<Card> Gone = delegate { }; public Func<Prompt, string, System.Threading.Tasks.Task> Answer;
         readonly Timer clock = new Timer(); readonly DateTime born = DateTime.Now; DateTime hideAt;
         List<string> lines; string why, head, title; int scroll, bodyY; Color accent;
         public Point Goal; double slide = 60; public bool Leaving; DateTime last = DateTime.Now;
 
-        public Card(Prompt q, Sess s, bool sticky)
+        public Card(Prompt q, Sess s, bool sticky, bool notice = false)
         {
-            Q = q; S = s; this.sticky = sticky; Restyle();
+            Q = q; S = s; this.sticky = sticky || notice; Notice = notice; Restyle();
                     hideAt = DateTime.Now.AddSeconds(9);
-            clock.Interval = 40; clock.Tick += Tick;
+            wasOn = s != null && s.Active; clock.Interval = 40; clock.Tick += Tick;
         }
         // Everything that depends on the theme; called again when the theme changes.
         public void Restyle() { why = ""; scroll = 0; Measure(); Build(); }
@@ -33,6 +36,10 @@ namespace Vizor.Deck
                 head = ap ? "APPROVAL" : Q.Kind == "clarify" ? "QUESTION" : "NEEDS YOU"; accent = ap || Q.Kind == "other" ? t.Tension : t.Accent;
                 lines = ap ? He.Wrap(Px.Clean(Q.Text), He.Mono, Wide - 54) : He.Wrap(Px.Prose(Q.Text), He.Prose, Wide - 32);
                 if (ap) why = He.Fit(Q.Why, He.Small, Wide - 34);
+            }
+            else if (Notice)
+            {
+                head = "MAY BE STUCK"; accent = t.Tension; lines = He.Wrap("Nothing new for " + Hud.Ago(S.Quiet) + ". Last seen: " + Px.Prose(S.DoingText), He.Prose, Wide - 32);
             }
             else
             {
@@ -48,14 +55,27 @@ namespace Vizor.Deck
             int h = 0; Fresh(delegate { h = Lay(); });
             SetSize(Wide, h); Invalidate();
         }
-        bool Guard { get { return Q.Sending || (DateTime.Now - born).TotalMilliseconds < 600; } }
+        bool Young { get { return (DateTime.Now - born).TotalMilliseconds < 600; } }
+        bool Guard { get { return Q.Sending || Young; } }
+        async void Halt_()
+        {
+            halting = true; note = ""; Build(); string bad = await Halt(S); if (Leaving || IsDisposed) return;
+            halting = false; note = bad == "" ? "" : bad; if (bad == "") Exit(); else Build();
+        }
         int Lay()
         {
             Hits.Add(new Hit { R = new Rectangle(Wide - 34, 7, 24, 22), Label = "x", Do = Exit });
             bool ap = Q != null && Q.Kind == "approval"; int lh = 18; bodyY = 74; int y = bodyY + Rows * lh + (ap ? 22 : 10);
             if (why != "") y += 20;
             if (lines.Count > MaxLines) { Hits.Add(new Hit { R = new Rectangle(16, y - 4, Wide - 32, 20), Label = "scroll", Do = delegate { ScrollBy(scroll + MaxLines >= lines.Count ? -lines.Count : MaxLines - 1); } }); y += 22; }
-            if (Q == null) return y + 8;
+            if (Q == null)
+            {
+                if (!Talk) return y + 8;
+                bool run = S.Active; int bw = run ? (Wide - 42) / 2 : 120;
+                Hits.Add(new Hit { R = new Rectangle(16, y, bw, 32), Label = "REPLY", Off = Young, Do = delegate { Reply(S); } });
+                if (run) Hits.Add(new Hit { R = new Rectangle(26 + bw, y, bw, 32), Label = halting ? "STOPPING" : "STOP", Style = 2, Off = Young || halting, Do = Halt_ });
+                y += 42; if (note != "") y += 20; return y + 4;
+            }
             if (ap)
             {
                 int w = (Wide - 42) / 2;
@@ -92,6 +112,7 @@ namespace Vizor.Deck
             foreach (Hit h in Hits.Skip(1))
                 if (h.Label == "scroll") { int rest = lines.Count - scroll - MaxLines; He.Text(g, rest > 0 ? "+" + rest + " LINES, CLICK OR SCROLL" : "END, CLICK FOR THE TOP", He.SmallB, t.Accent, 17, h.R.Y + 1); }
                 else Button(g, h);
+            if (note != "") He.Text(g, He.Fit(note, He.Prose, W - 32), He.Prose, t.Tension, 16, H - 24);
             if (Q != null)
             {
                 if (Q.Kind == "other" || (Q.Kind == "clarify" && (Q.Multi || Q.Choices.Count == 0))) He.Text(g, "Answer this one in Hermes.", He.Prose, t.Fg2, 16, bodyY + Rows * 18 + 10);
@@ -113,14 +134,15 @@ namespace Vizor.Deck
         public void Go() { if (!Motion) slide = 0; Spot(); Show(); clock.Start(); }
         Point Where { get { return new Point(Goal.X + (int)slide * K, Goal.Y); } }
         void Spot() { Location = Where; }
-        bool armed;
+        bool armed, wasOn;
         void Tick(object o, EventArgs e)
         {
             Frame++;
             DateTime now = DateTime.Now; double dt = Math.Min(0.1, (now - last).TotalSeconds); last = now;
             slide = slide < 0.5 ? 0 : He.Ease(slide, 0, 17, dt); clock.Interval = (now - born).TotalMilliseconds < 1000 ? 15 : Q == null && !sticky ? 33 : 200; Invalidate();
             if (Location != Where) Spot();
-            if (!armed && (DateTime.Now - born).TotalMilliseconds > 620) { armed = true; if (Q != null) Build(); }
+            if (!armed && (DateTime.Now - born).TotalMilliseconds > 620) { armed = true; if (Q != null || Talk) Build(); }
+            if (Q == null && sticky && Talk && Frame % 25 == 0 && S.Active != wasOn) { wasOn = S.Active; Build(); }
             if (Q == null && !sticky)
             {
                 if (Bounds.Contains(Cursor.Position)) hideAt = DateTime.Now.AddSeconds(3);

@@ -11,7 +11,7 @@ namespace Vizor.Deck
 {
     class Hit { public Rectangle R; public Action Do; public string Label = ""; public int Style; public bool Off; public List<string> Lines; }
 
-    // Borderless, always on top, never takes the keyboard from the app in front.
+    // Borderless, always on top. Unless it has to be typed in, it never takes the keyboard from the app in front.
     abstract class PixelForm : Form
     {
         [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint how);
@@ -30,11 +30,12 @@ namespace Vizor.Deck
         }
         public bool Shield() { return SetWindowDisplayAffinity(Handle, Hidden ? 0x11u : 0u); }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Shield(); }
-        protected override bool ShowWithoutActivation { get { return true; } }
-        protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+        protected virtual bool Typed { get { return false; } }
+        protected override bool ShowWithoutActivation { get { return !Typed; } }
+        protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= (Typed ? 0 : 0x08000000) | 0x80 | 0x8; return c; } }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+            if (m.Msg == 0x21 && !Typed) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
             base.WndProc(ref m);
         }
         protected void SetSize(int w, int h)
@@ -99,7 +100,7 @@ namespace Vizor.Deck
         public int AnchorX = int.MinValue, AnchorY; public bool FromBottom = true;  // AnchorY is the edge that stays put
         Point grab; bool dragging, moved; List<Row> rows = new List<Row>(); double scroll, scrollTo;
 
-        public Hud(Gateway gw, Iris ir) { Gw = gw; Ir = ir; clock.Interval = 140; clock.Tick += delegate { Frame++; Animate(); }; Build(); }
+        public Hud(Gateway gw, Iris ir) { Gw = gw; Ir = ir; field.Pace = gw.T.Pace; clock.Interval = 140; clock.Tick += delegate { Frame++; Animate(); }; Build(); }
 
         // Fast frames only while something moves; sparks need about 30 fps, a sleeping list needs none.
         void Animate()
@@ -192,7 +193,19 @@ namespace Vizor.Deck
             if (!Ir.Known) { Put("Iris is not set up on this computer.", He.Prose, "2", 14, 18); return; }
             Trouble();
             if (Ir.Pending.Count > 0) { Put("Meeting from " + string.Join(", ", Ir.Pending) + ": the MoM follows once it is over and processed.", He.Prose, "2", 14, 18); Space(10); }
-            int n = 0;
+            int n = 0; List<Todo> mine = Ir.Tasks.Shown;
+            if (mine.Count > 0)
+            {
+                n++; int open = Ir.Tasks.Open.Count(); Put("MY ACTIONS" + (open > 0 ? "" : ", ALL DONE"), He.SmallB, "a", 14, 20);
+                foreach (Todo d in mine)
+                {
+                    Todo k = d; bool veil = k.Private && !shown.Contains(k.Meeting), done = k.Done != "", one = true; string from = k.Meeting;
+                    Action act = delegate { if (veil) shown.Add(from); else Ir.Tasks.Tick(k); Build(); };
+                    foreach (string l in He.Wrap(veil ? "Private task, click to show" : Px.Prose(k.Text), He.Prose, Wide - 38 - 20)) { rows.Add(new Row { Text = l, F = He.Prose, Tone = done ? "3" : "1", X = 38, H = 18, Glyph = one ? (done ? "tick" : "open") : "", Do = act }); one = false; }
+                    DateTime day; string when = DateTime.TryParse(k.Day, out day) && day.Date != DateTime.Today ? ", " + day.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture) : "";
+                    rows.Add(new Row { Text = He.Fit((veil ? "Private meeting" : k.Title) + when, He.Small, Wide - 60), F = He.Small, Tone = "3", X = 38, H = 21 });
+                }
+            }
             foreach (Meeting m in Ir.Moms)
             {
                 if (n++ > 0) Space(13, true);
@@ -232,6 +245,7 @@ namespace Vizor.Deck
                     bool over = w.Reset != DateTime.MinValue && w.Reset <= DateTime.Now; // the window has turned over since the last look
                     rows.Add(new Row { Text = He.Fit(w.Label, He.Small, 66), F = He.Small, Tone = "2", H = 21, Meter = over ? 0 : w.Used, MX = 84, MW = 150, Right = over ? "reset" : Math.Round(w.Used * 100) + "%" + (w.Reset == DateTime.MinValue ? "" : ", " + Until(w.Reset)) });
                 }
+                foreach (Window w in p.Windows.Where(x => x.Out > DateTime.Now && x.Out < x.Reset)) Put(w.Label + " runs out around " + (w.Out.Date == DateTime.Today ? w.Out.ToString("HH:mm") : w.Out.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)) + " at this pace", He.Small, "!", 14, 17);
                 if (p.Problem != "") Put(p.Problem + (p.Windows.Count > 0 ? ", figure from " + Until(p.At) : ""), He.Small, "!", 14, 17);
                 Space(13, true);
             }
@@ -322,7 +336,7 @@ namespace Vizor.Deck
             for (int i = 0; i < Tabs.Length; i++)
             {
                 Rectangle r = TabAt(i); bool on = i == Tab, alarm = i == 3 && Ir.Alarm || i == 4 && Quota.Alarm; Hit h = Hits.FirstOrDefault(q => q.Label == "tab" + i);
-                string n = i == 2 && Ir.Moms.Count > 0 ? " " + Ir.Moms.Count : ""; float tw = He.Width(Tabs[i], He.SmallB) + He.Width(n, He.Small), x = r.X + (r.Width - tw) / 2;
+                int due = Ir.Tasks.Open.Count(), count = due > 0 ? due : Ir.Moms.Count; string n = i == 2 && count > 0 ? " " + count : ""; float tw = He.Width(Tabs[i], He.SmallB) + He.Width(n, He.Small), x = r.X + (r.Width - tw) / 2;
                 He.Text(g, Tabs[i], He.SmallB, on ? t.Fg : h != null && Over == h ? t.Accent : t.Fg3, x, r.Y + 7); He.Text(g, n, He.Small, t.Accent, x + He.Width(Tabs[i], He.SmallB), r.Y + 7);
                 if (alarm) He.Fill(g, t.Tension, x + tw + 4, r.Y + 12, 4, 4);
                 if (on) He.Fill(g, t.Accent, r.X + 6, r.Bottom - 2, r.Width - 12, 2);
@@ -340,7 +354,7 @@ namespace Vizor.Deck
                     if (r.Meter >= 0) He.Meter(g, new Rectangle(r.MX, y + 3, r.MW > 0 ? r.MW : W - 28, 13), Math.Min(1, r.Meter), r.Meter > 0.9 ? t.Tension : t.Accent);
                     if (r.Time != "") He.Text(g, r.Time, He.Small, t.Fg3, 14, y + 1);
                     if (r.Dot) He.Fill(g, t.Accent, r.X - 11, y + 7, 3, 3);
-                    if (r.Glyph != "") He.Glyph(g, r.Glyph == "ok" ? "done" : r.Glyph, r.Glyph == "fail" ? t.Tension : r.Glyph == "idle" ? t.Fg3 : t.Accent, 14, y + 4, Motion ? ms : 0);
+                    if (r.Glyph != "") He.Glyph(g, r.Glyph == "ok" ? "done" : r.Glyph, r.Glyph == "fail" ? t.Tension : r.Glyph == "idle" || r.Glyph == "tick" ? t.Fg3 : t.Accent, 14, y + 4, Motion ? ms : 0);
                     if (r.Text != "") He.Text(g, r.Text, r.F, h != null && Over == h && r.Btn == "" ? t.Accent : Tone(r.Tone), r.X, r.MW > 0 ? y + 3 : y);
                     if (r.Right != "") He.Text(g, r.Right, He.Small, t.Fg3, W - 18 - He.Width(r.Right, He.Small), y + 3);
                     if (r.Btn != "" && h != null) { int bw = (int)He.Width(r.Btn, He.MonoB) + 18; Hit b = new Hit { R = new Rectangle(W - 16 - bw, y, bw, 22), Label = r.Btn }; if (Over == h) Over = b; Button(g, b); if (Over == b) Over = h; }

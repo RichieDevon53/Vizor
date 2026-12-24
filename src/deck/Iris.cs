@@ -34,6 +34,7 @@ namespace Vizor.Deck
         public List<string> Pending = new List<string>(), Errors = new List<string>();
         public Dictionary<string, List<Choice>> Devices = new Dictionary<string, List<Choice>>();
         public List<Job> Jobs = new List<Job>();
+        public readonly Tasks Tasks = new Tasks();
         public Action Changed = delegate { }; public Action<Meeting> NewMom = delegate { };
         public bool Live { get { return State != "off"; } }
         public bool Alarm { get { return Problem != "" || Jobs.Any(j => j.State == "fail"); } }
@@ -156,7 +157,7 @@ namespace Vizor.Deck
         {
             Apply(status, digest, spend, Alive((int)J.Num(status, "pid"))); if (!Live) List(devices);
             Build(cron, procs);
-            string now = State + Waiting + Problem + string.Join("|", Jobs.Select(j => j.Name + j.Line + j.Right + j.State)) + string.Join("|", Today.Select(b => b.Text)) + string.Join("|", Moms.Select(m => m.Id + m.Title + m.Points.Count)) + string.Join("|", Pending) + Spend;
+            string now = State + Waiting + Problem + string.Join("|", Jobs.Select(j => j.Name + j.Line + j.Right + j.State)) + string.Join("|", Today.Select(b => b.Text)) + string.Join("|", Moms.Select(m => m.Id + m.Title + m.Points.Count)) + string.Join("|", Pending) + string.Join("|", Tasks.All.Select(t => t.Text + t.Done)) + Spend;
             if (now != sign) { sign = now; Changed(); }
         }
 
@@ -170,6 +171,7 @@ namespace Vizor.Deck
             }
         }
 
+        static string Task_(object a, bool owner) { return J.Str(a, "task") + (!owner || J.Str(a, "owner") == "" ? "" : ", " + J.Str(a, "owner")) + (J.Str(a, "due") == "" ? "" : ", " + J.Str(a, "due")); }
         static List<string> Texts(object o, string key) { return J.List(J.Get(o, key)).Select(x => Convert.ToString(x)).ToList(); }
 
         public void Apply(object st, object dg, object sp, bool alive)
@@ -193,8 +195,13 @@ namespace Vizor.Deck
             {
                 Id = J.Str(m, "id"), Title = J.Str(m, "title"), Start = J.Str(m, "start"), End = J.Str(m, "end"), Private = J.Yes(m, "private"), Missing = (int)J.Num(m, "missing"),
                 Points = Texts(m, "points"), Decisions = Texts(m, "decisions"),
-                Actions = J.List(J.Get(m, "actions")).Select(a => J.Str(a, "task") + (J.Str(a, "owner") == "" ? "" : ", " + J.Str(a, "owner")) + (J.Str(a, "due") == "" ? "" : ", " + J.Str(a, "due"))).ToList()
+                Actions = J.List(J.Get(m, "actions")).Select(a => Task_(a, true)).ToList()
             }).Reverse().ToList();
+            foreach (object m in J.List(J.Get(dg, "meetings")))
+            {
+                Meeting of = Moms.First(x => x.Id == J.Str(m, "id"));
+                Tasks.Sync(J.Str(dg, "day"), of, J.List(J.Get(m, "actions")).Where(a => Tasks.Mine(J.Str(a, "owner"))).Select(a => Task_(a, false)).ToList());
+            }
             // Only a meeting that turns up while we watch is news.
             string day = J.Str(dg, "day");
             foreach (Meeting m in Moms) if (seen.Add(day + m.Id) && seenDay == day) NewMom(m);

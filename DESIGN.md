@@ -32,8 +32,10 @@ Space Grotesk for prose and controls, IBM Plex Mono for labels, numbers, models,
 - **Recent:** a fisheye list of fixed height. The row under the mouse takes the spare room and shows how its answer began.
 - **Answer:** starts as a 300 px status card and opens into a 520 px panel. The top edge runs down until it leaves by itself.
 - **Target lock:** brackets around the thing on screen, a line, and a tag with its name and the model's confidence. Always drawn with a dark rim, because the accent disappears on white windows. It never covers its target and lets clicks through.
-- **Widget:** 348 px wide. Header, recorder strip, four tabs, body, footer. Every tab has the same height, so tabs never move under the cursor. Red marks only what failed or needs a person.
+- **Widget:** 348 px wide. Header, recorder strip, five tabs, body, footer. Every tab has the same height, so tabs never move under the cursor. Red marks only what failed, went silent, or needs a person.
+- **Reply box:** the only part of the widget that takes the keyboard, and only after a click on Reply.
 - **Meter:** thin bars lit up to a real value.
+- **Step bar:** one segment per item on the agent's to-do list. Finished ones are lit, the running one breathes. It is hidden when there is no list.
 
 ## Motion
 

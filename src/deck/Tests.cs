@@ -61,6 +61,50 @@ namespace Vizor.Deck
             }
             Is("fisheye never flickers and keeps its height", steady);
 
+            // The agent's plan and the length of a turn.
+            Tracker w2 = new Tracker(); Sess j = w2.Rows(Rows("[{\"id\":\"j\",\"status\":\"working\"}]"))[0];
+            string todo = "{\"type\":\"todo.updated\",\"payload\":{\"revision\":1,\"todos\":[{\"id\":\"1\",\"content\":\"head\",\"status\":\"pending\"},{\"id\":\"2\",\"parent\":\"1\",\"content\":\"a\",\"status\":\"completed\"},{\"id\":\"3\",\"parent\":\"1\",\"content\":\"b\",\"status\":\"in_progress\"},{\"id\":\"4\",\"content\":\"c\",\"status\":\"pending\"},{\"id\":\"5\",\"content\":\"d\",\"status\":\"cancelled\"}]}}";
+            w2.Events(j, Ev("[" + todo + "]", ""));
+            Is("steps skip headings and cancelled items", j.Done == 1 && j.Steps.Count == 3 && j.Now.Text == "b" && j.Next.Text == "c");
+            w2.Events(j, Ev("[{\"type\":\"message.start\",\"payload\":{}}]", "")); Is("a new turn drops the old plan", j.Steps.Count == 0 && j.Now == null);
+            double began = Tracker.Unix(DateTime.UtcNow) - 600; string snapAt = began.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Func<string, string> snap = more => "{\"todo_state\":{\"todos\":[{\"id\":\"1\",\"content\":\"a\",\"status\":\"completed\"}]},\"messages\":[{\"role\":\"tool\",\"name\":\"todo_list\"},{\"role\":\"user\",\"timestamp\":" + snapAt + "}" + more + ",{\"role\":\"user\",\"display_kind\":\"steer\",\"timestamp\":" + snapAt + "1}]}";
+            Tracker.CatchUp(j, J.Obj(snap(""))); Is("a running turn gets its real start, not an old plan", Math.Abs((DateTime.Now - j.Since).TotalSeconds - 600) < 5 && j.Steps.Count == 0);
+            Tracker.CatchUp(j, J.Obj(snap(",{\"role\":\"tool\",\"name\":\"todo_list\"}"))); Is("a plan written this turn is picked up", j.Done == 1);
+            w2.Rows(Rows("[{\"id\":\"j\",\"status\":\"idle\"}]")); Is("a finished turn keeps its length and plan", Math.Abs(j.Took - 600) < 5 && j.Steps.Count == 1);
+
+            // Silence, pace, tasks and forecasts.
+            Tracker h1 = new Tracker(); int hush = 0, back = 0; h1.Silent = s => hush++; h1.Heard = s => back++;
+            Action tick = () => h1.EndOfPoll(h1.Rows(Rows("[{\"id\":\"h\",\"status\":\"working\"}]"))); tick(); Sess q1 = h1.All["h"];
+            q1.HeardAt = DateTime.Now.AddMinutes(-4); tick(); Is("four quiet minutes are fine", hush == 0);
+            q1.HeardAt = DateTime.Now.AddMinutes(-6); tick(); tick(); Is("a silent agent is reported once", hush == 1 && q1.Quiet > 0);
+            h1.Events(q1, Ev("[{\"type\":\"tool.start\",\"payload\":{\"tool_id\":\"t\",\"name\":\"terminal\"}}]", "")); Is("news takes the warning back", back == 1 && q1.Quiet == 0);
+            q1.HeardAt = DateTime.Now.AddMinutes(-6); tick(); Is("a long command may take its time", hush == 1);
+            q1.HeardAt = DateTime.Now.AddMinutes(-13); tick(); Is("but not forever", hush == 2);
+            h1.Rows(Rows("[{\"id\":\"h\",\"status\":\"waiting\"}]")); q1.HeardAt = DateTime.Now.AddHours(-1); Is("waiting for a person is not silence", q1.Quiet == 0);
+            q1.AskedAt = DateTime.Now.AddSeconds(-100); q1.Since = DateTime.Now.AddSeconds(-300); Is("waiting is not work", Math.Abs(q1.Worked - 200) < 2);
+            h1.EndOfPoll(h1.Rows(Rows("[{\"id\":\"h\",\"status\":\"idle\"}]"))); Is("a turn teaches the pace, without the wait", h1.Pace.Turns.Count == 1 && Math.Abs(h1.Pace.Turns[0] - 200) < 2);
+
+            h1.Rows(Rows("[{\"id\":\"h\",\"status\":\"working\"}]")); hush = 0; q1.HeardAt = DateTime.Now.AddHours(-1); q1.Since = DateTime.Now.AddHours(-1); h1.polled = DateTime.Now.AddMinutes(-59); tick();
+            Is("sleep is neither silence nor work", hush == 0 && q1.Worked < 90);
+            h1.Events(q1, Ev("[{\"type\":\"message.start\",\"execution_generation\":7,\"payload\":{}}]", "")); Is("a stop knows which turn it is for", q1.Gen == 7);
+
+            Pace pc = new Pace(); Sess ps = new Sess { Status = "working" }; Is("no history, no estimate", pc.Left(ps, 60) < 0);
+            for (int i = 1; i <= 40; i++) pc.Turns.Add(i * 10); Is("three out of four longer turns", Math.Abs(pc.Left(ps, 100) - 220) < 11 && pc.Left(ps, 390) < 0);
+            for (int i = 0; i < 20; i++) pc.Ratios.Add(1); ps.Steps = Tracker.Plan(J.List(J.Get(J.Obj("{\"t\":[{\"status\":\"completed\"},{\"status\":\"in_progress\"},{\"status\":\"pending\"}]}"), "t"))); ps.Marks.Add(new[] { 100.0, 1, 3 });
+            Is("a plan gives a closer estimate", Math.Abs(pc.Left(ps, 150) - 150) < 1);
+
+            Tasks tk = new Tasks { Me = { "Fern" } }; Meeting mt = new Meeting { Id = "1", Title = "M" };
+            Is("only my name counts", tk.Mine("fern & Basil") && !tk.Mine("Fernando") && !tk.Mine(""));
+            tk.Sync("d", mt, new List<string> { "a", "b" }); tk.Tick(tk.All[0]); tk.Sync("d", mt, new List<string> { "a", "c" });
+            Is("ticked tasks stay ticked, open ones follow the minutes", tk.All.Count == 2 && tk.Open.Single().Text == "c" && tk.Shown.Count == 2);
+            tk.All[0].Done = "2020-01-01"; Is("yesterday's ticks leave", tk.Shown.Count == 1); tk.Sync("d", mt, new List<string> { "a", "c" }); Is("and do not come back", tk.Open.Count() == 1);
+
+            List<double[]> use = new List<double[]>(); double u0 = Tracker.Unix(DateTime.UtcNow); Quota.Note(use, u0 - 3600, 0.4); Quota.Note(use, u0, 0.7);
+            DateTime dry = Quota.Forecast(use, "5 hours", DateTime.Now.AddHours(4)); Is("the pace says when it runs out", Math.Abs((dry - DateTime.Now).TotalMinutes - 60) < 1);
+            Is("no warning when the reset comes first", Quota.Forecast(use, "5 hours", DateTime.Now.AddMinutes(30)) == DateTime.MinValue);
+            Quota.Note(use, u0 + 60, 0.0); Is("a reset starts the readings over", use.Count == 1 && Quota.Forecast(use, "5 hours", DateTime.Now.AddHours(4)) == DateTime.MinValue);
+
             // The recorder's files, as the widget reads them.
             Iris ir = new Iris(); int news = 0; ir.NewMom = m => news++; double at = Tracker.Unix(DateTime.UtcNow);
             Func<string, object> live = s => J.Obj("{\"pid\":1,\"state\":\"" + s + "\",\"updated\":" + at.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"started\":1,\"waiting\":2,\"mic\":3,\"mics\":[{\"id\":3,\"name\":\"Mic\"}]}");

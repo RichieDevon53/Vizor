@@ -35,7 +35,9 @@ src\deck\Helios.cs
 src\deck\Iris.cs
 src\deck\Quota.cs
 src\deck\Hud.cs
+src\deck\Pace.cs
 src\deck\Card.cs
+src\deck\Compose.cs
 src\deck\Desk.cs
 src\deck\Demo.cs
 src\deck\Tests.cs

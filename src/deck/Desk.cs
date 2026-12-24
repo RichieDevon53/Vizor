@@ -28,6 +28,7 @@ namespace Vizor.Deck
             try { if (File.Exists(Conf)) c = J.Obj(File.ReadAllText(Conf)); } catch { }
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) PixelForm.K = g.DpiX >= 168 ? 2 : 1;
             He.Use(theme); PixelForm.Motion = motion; iris.Root = J.Str(c, "iris"); iris.Python = J.Str(c, "python"); iris.Store = J.Str(c, "data");
+            iris.Tasks.Me = J.List(J.Get(c, "me")).Select(x => Convert.ToString(x)).ToList(); iris.Tasks.Load(Path.Combine(ConfigStore.DataDir, "tasks.json")); gw.T.Pace.Load(Path.Combine(ConfigStore.DataDir, "pace.json"));
             if (c.ContainsKey("sound")) Px.Sound = J.Yes(c, "sound"); if (c.ContainsKey("private")) PixelForm.Hidden = J.Yes(c, "private");
             shown = !c.ContainsKey("shown") || J.Yes(c, "shown");
             sources = J.Get(c, "quota"); quota = new Quota(sources); hud = new Hud(gw, iris) { Quota = quota }; quota.Changed = hud.Build; hud.Collapsed = J.Yes(c, "collapsed"); hud.Tab = Math.Max(0, Math.Min(Hud.Tabs.Length - 1, (int)J.Num(c, "tab")));
@@ -38,6 +39,8 @@ namespace Vizor.Deck
             gw.T.Opened = p => { Add(new Card(p, null, false)); Px.Blip("ask"); };
             gw.T.Settled = p => { foreach (Card k in cards.Concat(queue).Where(x => x.Q == p).ToList()) Remove(k); };
             gw.T.Finished = s => { foreach (Card k in cards.Concat(queue).Where(x => x.S == s).ToList()) Remove(k); Add(new Card(null, s, false)); Px.Blip(Tracker.Failed(s) ? "fail" : "done"); };
+            gw.T.Silent = s => { foreach (Card k in cards.Concat(queue).Where(x => x.S == s).ToList()) Remove(k); Add(new Card(null, s, true, true)); Px.Blip("ask"); };
+            gw.T.Heard = s => { foreach (Card k in cards.Concat(queue).Where(x => x.S == s && x.Notice).ToList()) Remove(k); };
             iris.Changed = hud.Build;
             iris.NewMom = m =>
             {
@@ -79,7 +82,7 @@ namespace Vizor.Deck
             try
             {
                 Directory.CreateDirectory(ConfigStore.DataDir); Dictionary<string, object> c = new Dictionary<string, object>();
-                c["iris"] = iris.Root; c["python"] = iris.Python; c["data"] = iris.Store; if (sources != null) c["quota"] = sources; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
+                c["iris"] = iris.Root; c["python"] = iris.Python; c["data"] = iris.Store; if (sources != null) c["quota"] = sources; if (iris.Tasks.Me.Count > 0) c["me"] = iris.Tasks.Me; c["collapsed"] = hud.Collapsed; c["tab"] = hud.Tab; c["sound"] = Px.Sound; c["private"] = PixelForm.Hidden; c["shown"] = shown;
                 if (hud.AnchorX != int.MinValue) { c["x"] = hud.AnchorX; c["y"] = hud.AnchorY; c["bottom"] = hud.FromBottom; }
                 File.WriteAllText(Conf, J.Text(c), new UTF8Encoding(false));
             }
@@ -112,9 +115,16 @@ namespace Vizor.Deck
         }
         void Add(Card k)
         {
-            k.Answer = gw.Answer; k.Gone = Forget;
+            k.Answer = gw.Answer; k.Gone = Forget; k.Halt = gw.Stop; k.Reply = s => { foreach (Card x in cards.Concat(queue).Where(x => x.S == s).ToList()) Remove(x); Write(s); };
             if (k.Q != null) queue.Insert(queue.Count(x => x.Q != null), k); else queue.Add(k);
             Fill();
+        }
+        Compose box;
+        void Write(Sess s)
+        {
+            if (box != null) box.Close();
+            s.Unseen = false; box = new Compose(s) { Send = gw.Tell }; box.FormClosed += delegate(object o, FormClosedEventArgs e) { if (box == o) box = null; };
+            box.Place(hud.Visible ? hud.Bounds : Rectangle.Empty, hud.FromBottom); box.Show(); SetForegroundWindow(box.Handle); box.Ready(); hud.Build();
         }
         void Remove(Card k) { if (queue.Remove(k)) k.Dispose(); else k.Exit(); }
         void Forget(Card k) { cards.Remove(k); Fill(); }

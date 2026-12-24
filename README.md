@@ -22,13 +22,14 @@ A native tray app (.NET Framework WinForms): one exe, no dependencies.
 
 ## Widget
 
-A small panel that stays on the desktop. Drag its header to move it, click the header to fold it. It never takes the keyboard.
+A small panel that stays on the desktop. Drag its header to move it, click the header to fold it. It only takes the keyboard when you click Reply.
 
-- **Sessions:** what each [Hermes](https://hermes-agent.nousresearch.com) session is doing, with cards to answer approvals and questions.
+- **Sessions:** what each [Hermes](https://hermes-agent.nousresearch.com) session is doing, with cards to answer approvals and questions. It shows how long the turn has run and, when the agent keeps a to-do list, the current step and how many are done. Hover over a session to see the next step. Without a list there is no percentage, because Vizor does not guess one. Click a session to reply to it or stop its turn; a reply sent while it works runs after that turn. When an agent has produced nothing for 5 minutes, or 12 during a long command, a card tells you it may be stuck.
+- **Time left:** once Vizor has seen enough turns on this computer, it shows a limit such as "likely under 10m more". Three out of four comparable turns finished within it. Only lengths are stored, in `%APPDATA%\vizor\pace.json`.
 - **Today:** what you worked on today, newest first.
-- **MoM:** short minutes of each finished meeting, also written to a Markdown file. Private meetings stay covered until you click them, and go to a separate file.
+- **MoM:** short minutes of each finished meeting, also written to a Markdown file. Private meetings stay covered until you click them, and go to a separate file. Tasks assigned to you stay on top until you tick them, also on later days. List the names you go by in `deck.json`: `"me": ["Fern"]`.
 - **Jobs:** the recorder, its queue, scheduled Hermes jobs, background processes. A red dot on the tab means something failed.
-- **Usage:** what the LiteLLM key has spent, and how much of each subscription is used. List the accounts under `quota` in `deck.json`, as a name and a Hermes provider, or `agy` for Gemini through the Antigravity CLI: `"quota": {"OpenCode Go": "opencode-go", "Gemini": "agy"}`. Vizor asks those tools for their usage report and never reads a login token.
+- **Usage:** what the LiteLLM key has spent, and how much of each subscription is used. If a limit will run out before it resets at the present pace, it says when. List the accounts under `quota` in `deck.json`, as a name and a Hermes provider, or `agy` for Gemini through the Antigravity CLI: `"quota": {"OpenCode Go": "opencode-go", "Gemini": "agy"}`. Vizor asks those tools for their usage report and never reads a login token.
 
 Today, MoM, and the recorder controls need Iris, a separate local recorder. Point to it in `%APPDATA%\vizor\deck.json` with `iris` (its folder) `python` (its `pythonw.exe`), and `data` if the recordings live in another folder. Vizor never starts a recording by itself: only **Start Iris** does, and recording ends when Vizor quits.
 
@@ -67,6 +68,8 @@ Shortcuts, provider, answer and screen models, how long answers stay, position (
 
 - Questions and screenshots you send go to the model provider you chose, under that provider's data policy.
 - Text history is stored locally in `%APPDATA%\vizor`. Screenshots are kept in memory only.
+- The widget keeps your open meeting tasks, including those from private meetings, as plain text in `%APPDATA%\vizor\tasks.json`.
+- Replies you type in the widget go to your local Hermes, which sends them to the model that session uses.
 - An API key entered in Settings is encrypted for your Windows account in `%APPDATA%\vizor\config.json`.
 
 ## Development
