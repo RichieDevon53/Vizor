@@ -157,7 +157,7 @@ namespace Vizor.Deck
             Stage q = stage; int W = q.W, H = q.H; double z = zoom / made; int gs = made > 1 ? 1 : 2; q.View(W / 2, H * 0.56, turn, px, py, z); if (world.Length != q.K) { world = new ushort[q.K]; depth = new float[q.K]; glow = new byte[(W / 2 + 1) * (H / 2 + 1)]; soft = new int[glow.Length]; tmp = new int[glow.Length]; lit = new int[q.K]; shade_ = ""; }
             int on = L.Arm.Count(s => s != null); double hour = DateTime.Now.TimeOfDay.TotalHours; day = 0.62 + 0.38 * Math.Max(0, Math.Cos((hour - 13) / 24 * 2 * Math.PI)); q.Dim = day;
             string key = turn.ToString("R") + "|" + zoom.ToString("R") + "|" + px.ToString("R") + "|" + py.ToString("R") + "|" + W + "x" + H; still = key == shot; if (!still) { w.Shoot(world, depth, W, H, q.CX, q.CY, turn, px, py, z); shot = key; }
-            frame++; Buffer.BlockCopy(depth, 0, q.Near, 0, q.K * 4); Array.Clear(q.Tag, 0, q.K); Lamps(q, on); Living(q); body.Paint(q, L); guests.Paint(q, L, ix, iy, iz, body.Size); Light(q, on, gs);
+            frame++; Buffer.BlockCopy(depth, 0, q.Near, 0, q.K * 4); Array.Clear(q.Tag, 0, q.K); q.Unshade(); Lamps(q, on); Living(q); body.Paint(q, L); guests.Paint(q, L, ix, iy, iz, body.Size); Light(q, on, gs);
         }
         // Eight lamps in the ring of the stage: as many are lit as sessions are at work.
         static PointF LampAt(int i) { double a = Math.PI / 8 + i * Math.PI / 4; return new PointF((float)(439.5 + 84 * Math.Cos(a)), (float)(439.5 + 84 * Math.Sin(a))); }
@@ -198,34 +198,52 @@ namespace Vizor.Deck
             int net_ = Lounge.Moves ? frame / 4 : 0; string key = shot + "|" + He.Key + on + "|" + Math.Round(day, 2) + "|" + Math.Round(ix, 1) + "|" + Math.Round(iy, 1) + "|" + Math.Round(body.Size, 3) + "|" + net_; if (key == shade_) return; shade_ = key;
             Skin t = He.T; int W = q.W, H = q.H; int[] ink = Mat.Inks(); float time = Lounge.Moves ? (float)(ms / 1000 % 5000) : 3, drift = time * 0.28f; int dim = (int)Math.Round(32 * Math.Log(day, 2)); int n_ = Math.Min(8, on); float[] lx = new float[n_], ly = new float[n_]; for (int i = 0; i < n_; i++) { PointF p = LampAt(i), o = q.At(p.X, p.Y, Low); lx[i] = o.X; ly[i] = o.Y; }
             float reach = (float)(1 / (62 * q.Zoom)), flat = (float)(1 / Tank.Pitch), broad = (float)(1 / (40 * body.Size * q.Zoom)), iz = (float)(1 / q.Zoom), cx = (float)q.CX, cy = (float)q.CY; PointF shade = q.At(ix, iy, Deck(ix, iy) ? Low : iz - 5); Color a_ = He.Mix(t.Bg, t.Strong, 0.20), b_ = He.Mix(t.Bg, Color.Black, 0.35);
-            Parallel.For(0, H, y =>
+            int mist = Mist(); Parallel.For(0, H, y =>
             {
-                int row = y * W, back = He.Mix(a_, b_, Math.Abs(y / (double)H - 0.45) * 1.6).ToArgb(); float ny = (y - cy) * iz * 0.12f, s1 = 1.3f * (float)Math.Sin(ny + time * 0.35f), s2 = ny * 1.2f; bool net = false;
+                int row = y * W, back = He.Mix(a_, b_, Math.Abs(y / (double)H - 0.45) * 1.6).ToArgb(); float ny = (y - cy) * iz * 0.12f, s1 = 1.3f * (float)Math.Sin(ny + time * 0.35f), s2 = ny * 1.2f, s3 = ny * 0.31f + time * 0.045f; 
                 for (int x = 0; x < W; x++)
                 {
                     int i = row + x, v = world[i]; if (v == 0) { lit[i] = back; continue; } int m = v >> 8, l = v & 255; if (Mat.Glow[m] > 0) { lit[i] = ink[v]; continue; }
-                    l += dim; float add = 0; for (int k = 0; k < lx.Length; k++) { float dx = (x - lx[k]) * reach, dy = (y - ly[k]) * flat * reach, r = dx * dx + dy * dy; if (r < 1) add += (1 - r) * (1 - r); } if (add > 0) l += 8 * (int)(5.5f * (add > 1.3f ? 1.3f : add) + 0.5f);
-                    if (m == Mat.Deck || m == Mat.Dark || m == Mat.Sand) { float sx = (x - shade.X) * broad, sy = (y - shade.Y) * flat * broad, sr = sx * sx + sy * sy; if (sr < 1) l -= 6 * (int)(5 * (1 - sr) + 0.5f); }
-                    if (m == Mat.Sand || m == Mat.Rock || m == Mat.Deck) { { float nx = (x - cx) * iz * 0.075f; float w = wave[(int)((nx + s1) * Turn) & 4095] + wave[(int)((s2 + 1.2f * wave[(int)((nx * 0.9f - drift) * Turn) & 4095]) * Turn) & 4095]; net = w < 0.16f && w > -0.16f; } if (net) l += m == Mat.Deck ? 6 : 14; }
-                    lit[i] = ink[m << 8 | (l < 1 ? 1 : l > 255 ? 255 : l)];
+                    l += dim; float add = 0; for (int k = 0; k < lx.Length; k++) { float dx = (x - lx[k]) * reach, dy = (y - ly[k]) * flat * reach, r = dx * dx + dy * dy; if (r < 1) add += (1 - r) * (1 - r); } if (add > 0) l += 5 * (int)(12f * (add > 1.4f ? 1.4f : add) + 0.5f);
+                    if (m == Mat.Deck || m == Mat.Dark || m == Mat.Sand) { float sx = (x - shade.X) * broad, sy = (y - shade.Y) * flat * broad, sr = sx * sx + sy * sy; if (sr < 1) l -= 4 * (int)(5 * (1 - sr) + 0.5f); }
+                    if (m == Mat.Sand || m == Mat.Rock || m == Mat.Deck) { { float nx = (x - cx) * iz * 0.075f; float w = wave[(int)((nx + s1) * Turn) & 4095] + wave[(int)((s2 + 1.2f * wave[(int)((nx * 0.9f - drift) * Turn) & 4095]) * Turn) & 4095]; if (l > 124) { float k = 1 - (w < 0 ? -w : w) * 1.35f, sun = (l - 124) * 0.03f; if (sun > 1) sun = 1; if (k < 0) k = 0; k *= k; k = (0.35f * k + 0.65f * k * k * k) * 48 + 13 * wave[(int)((nx * 0.27f + s3 + 80 + 0.8f * wave[(int)((ny * 0.23f - nx * 0.11f + 80) * Turn) & 4095]) * Turn) & 4095]; l += 3 * (int)((m == Mat.Deck ? 0.45f : 1f) * k * sun / 3); } } }
+                    lit[i] = Haze(ink[m << 8 | (l < 1 ? 1 : l > 255 ? 255 : l)], depth[i], mist);
+                }
+            });
+        }
+        // The water takes the colour out of what is far away.
+        static int Mist() { return He.Mix(He.Mix(He.T.Bg, He.T.Strong, 0.75), He.T.Accent, 0.16).ToArgb(); }
+        static int Haze(int c, float near, int mist) { float f = (-near - 60) * 0.30f; if (f <= 0) return c; int k = f > 120 ? 120 : (int)f, n = 256 - k; return 255 << 24 | ((c >> 16 & 255) * n + (mist >> 16 & 255) * k >> 8) << 16 | ((c >> 8 & 255) * n + (mist >> 8 & 255) * k >> 8) << 8 | (c & 255) * n + (mist & 255) * k >> 8; }
+        // Shadows of all that lives, on the ground, on the station and on each other. Four looks per pixel make the edge soft.
+        void Shadows(Stage q)
+        {
+            if (!q.Shaded) return; int W = q.W; float c = (float)Math.Cos(turn), s = (float)Math.Sin(turn), z1 = (float)(1 / q.Zoom), F = (float)q.Flat, U = (float)q.Rise, ax = (float)(Stage.Kx / Stage.Kz), ay = (float)(Stage.Ky / Stage.Kz), ox = (float)px + Stage.Edge, oy = (float)py + Stage.Edge, cx = (float)q.CX, cy = (float)q.CY; byte[] map = q.Shade, tag = q.Tag; int[] P = q.P; ushort[] hit = q.Hit; float[] dep = q.Near; const int S = Stage.Wide;
+            Parallel.For(0, q.H, y =>
+            {
+                float Y = (y + 0.5f - cy) * z1; for (int x = 0, i = y * W; x < W; x++, i++)
+                {
+                    int t = tag[i], v = t == 0 ? world[i] : hit[i]; if (v == 0 || Mat.Glow[(v & 0x7FFF) >> 8] > 0) continue; float n = dep[i], gx = (x + 0.5f - cx) * z1, gy = F * Y + U * n, z = F * n - U * Y, u = c * gx + s * gy + ox - z * ax, w = -s * gx + c * gy + oy - z * ay; int a = (int)u, b = (int)w; if (a < 1 || b < 1 || a >= S - 2 || b >= S - 2) continue; int j = b * S + a; float over = z + (t == 0 ? 3 : 10);
+                    int k = (map[j - 1] > over ? 1 : 0) + (map[j + 1] > over ? 1 : 0) + (map[j - S] > over ? 1 : 0) + (map[j + S] > over ? 1 : 0); if (k == 0) continue; int sun = t == 0 ? (v & 255) - 112 : 40; if (sun <= 0) continue; if (sun > 40) sun = 40; k = k * sun * 34 / 40; int p = P[i], r = p >> 16 & 255, g = p >> 8 & 255, l = p & 255; P[i] = 255 << 24 | r * (256 - k) >> 8 << 16 | g * (256 - k * 15 / 16) >> 8 << 8 | l * (256 - k * 13 / 16) >> 8;
                 }
             });
         }
         void Light(Stage q, int on, int gs)
         {
-            Skin t = He.T; int W = q.W, H = q.H, gw = (W >> gs) + 1, gh = (H >> gs) + 1; int[] ink = Mat.Inks(), P = q.P; int dim = (int)Math.Round(32 * Math.Log(day, 2)); Floor(q, on); Buffer.BlockCopy(lit, 0, P, 0, q.K * 4);
+            Skin t = He.T; int W = q.W, H = q.H, gw = (W >> gs) + 1, gh = (H >> gs) + 1; int[] ink = Mat.Inks(), P = q.P; int dim = (int)Math.Round(32 * Math.Log(day, 2)); Floor(q, on); Buffer.BlockCopy(lit, 0, P, 0, q.K * 4); int mist = Mist();
             // Only what lives is coloured in every frame, and the floor gets a dark seam around it.
             byte[] tag = q.Tag; Parallel.For(0, H, y =>
             {
                 int row = y * W; bool u = y > 0, d = y < H - 1; for (int x = 0; x < W; x++)
                 {
                     int i = row + x; bool l = x > 0, r = x < W - 1; if (tag[i] == 0) { if (l && tag[i - 1] != 0 && tag[i - 1] < 20 || r && tag[i + 1] != 0 && tag[i + 1] < 20 || u && tag[i - W] != 0 && tag[i - W] < 20 || d && tag[i + W] != 0 && tag[i + W] < 20) { int p = P[i]; P[i] = 255 << 24 | (p >> 1 & 0x7F7F7F); } continue; }
-                    int v = q.Seam(i, l, r, u, d), m = v >> 8, k = v & 255; if (Mat.Glow[m] == 0) { k += dim; if (k < 1) k = 1; } P[i] = ink[m << 8 | k];
+                    int v = q.Seam(i, l, r, u, d), m = v >> 8, k = v & 255; if (Mat.Glow[m] == 0) { k += dim; if (k < 1) k = 1; } P[i] = Haze(ink[m << 8 | k], q.Near[i], mist);
                 }
             });
+            Shadows(q);
             // Glow: a quarter of the size, blurred, laid over the picture.
             Array.Clear(glow, 0, glow.Length); int sk = gs; for (int y = 0; y < H; y += sk) for (int x = 0; x < W; x += sk) { int i = y * W + x, m = (tag[i] != 0 ? q.Hit[i] : world[i]) >> 8; if (m > 0 && Mat.Glow[m] > 0) { int k = (y >> gs) * gw + (x >> gs); glow[k] = (byte)Math.Min(255, glow[k] + Mat.Glow[m] * 4 * (m == Mat.Alert ? 0 : 1)); } }
-            for (int i = 0; i < soft.Length; i++) soft[i] = glow[i] * 256; for (int n = 0; n < 2; n++) { Blur(soft, tmp, gw, gh, true); Blur(tmp, soft, gw, gh, false); } Color hue = t.Accent; int cr = hue.R, cg = hue.G, cb = hue.B;
+            for (int i = 0; i < soft.Length; i++) soft[i] = glow[i] * 256; for (int n = 0; n < 2; n++) { Blur(soft, tmp, gw, gh, true); Blur(tmp, soft, gw, gh, false); }
+            float beat = Lounge.Moves ? (float)(ms / 1000 % 5000) : 3, wide = (float)((1 << gs) / q.Zoom * 0.011), slide = (float)((px * Math.Cos(turn) - py * Math.Sin(turn)) * 0.011); double strong = 34 * 256 * Math.Round(day, 2); Parallel.For(0, gh, y => { float down = 1 - y / (float)gh * 0.85f, lean = (y - gh * 0.5f) * wide * 0.62f; int row = y * gw; for (int x = 0; x < gw; x++) { float u = (x - gw * 0.5f) * wide - lean + slide, a = wave[(int)((u * 1.7f + beat * 0.05f + 90) * Turn) & 4095] + wave[(int)((u * 2.9f - beat * 0.07f + 90) * Turn) & 4095] + 0.6f * wave[(int)((u * 6.1f + beat * 0.11f + 90) * Turn) & 4095] - 0.75f; if (a > 0 && world[Math.Min(H - 1, y << gs) * W + Math.Min(W - 1, x << gs)] != 0) soft[row + x] += (int)(a * a * 0.30f * down * strong); } }); Color hue = t.Accent; int cr = hue.R, cg = hue.G, cb = hue.B;
             Parallel.For(0, H, y =>
             {
                 int un = 1 << gs, gy = y >> gs, fy = y & un - 1, r0 = gy * gw, r1 = Math.Min(gh - 1, gy + 1) * gw; for (int x = 0; x < W; x++)
@@ -312,6 +330,9 @@ namespace Vizor.Deck
                     foreach (string k in sights) { List<PointF> l_ = new List<PointF> { new PointF(434, 444) }; l_.AddRange(Way(k)); int most_ = 0; for (int i = 1; i < l_.Count; i++) for (int j = 0; j <= 60; j++) { double x = l_[i - 1].X + (l_[i].X - l_[i - 1].X) * j / 60.0, y = l_[i - 1].Y + (l_[i].Y - l_[i - 1].Y) * j / 60.0; most_ = Math.Max(most_, w.Top(x, y)); } Is("sea: the way to the " + k + " is free, highest " + most_, most_ <= 30); }
                     p.Demo("idle"); for (int i = 0; i < 1100; i++) p.Step(0.033); bool out_ = p.tour == "skull" && Math.Abs(p.ix - At("skull").X) < 2; p.Life = Inky.Demo(214, Mood.Busy, "read"); for (int i = 0; i < 600; i++) p.Step(0.033); Is("sea: with nothing to do he visits the skull, and work calls him back", out_ && Math.Abs(p.ix - At("dome").X) < 2 && Math.Abs(p.iy - At("dome").Y) < 2 && p.iz < Low + 1);
                     foreach (string k in new[] { "sea", "skull", "ship", "ruins", "vents" }) { p.Demo(k); p.Draw(g); Is("sea: " + k + " shows him", p.stage.Tag.Count(x => x >= 1 && x <= 9) > (k == "sea" ? 60 : 200)); }
+                    // The same picture with and without shadows: some ground must be darker, and nothing may be brighter.
+                    p.Demo("idle"); p.Draw(g); int[] with = (int[])p.stage.P.Clone(); byte[] kept = p.stage.Shade; Array.Clear(kept, 0, kept.Length); p.Light(p.stage, 0, p.made > 1 ? 1 : 2); int dark = 0, wrong = 0; for (int i = 0; i < p.stage.K; i++) { int d = (p.stage.P[i] >> 8 & 255) - (with[i] >> 8 & 255); if (d > 6) dark++; if (d < -1) wrong++; } Is("light: he throws a shadow, " + dark + " pixels, " + wrong + " wrong", dark > 150 && wrong == 0);
+                    { bool down = Stage.Kx * Stage.Kx + Stage.Ky * Stage.Ky + Stage.Kz * Stage.Kz > 0.99; double hx = Stage.Kx, hy = Stage.Ky, hz = Stage.Kz + 1, hl = Math.Sqrt(hx * hx + hy * hy + hz * hz); Is("light: sun and highlight agree", down && Math.Abs(hx / hl - Stage.Hx) < 0.01 && Math.Abs(hz / hl - Stage.Hz) < 0.01); }
                     p.Demo("crew"); p.Draw(g); int seen_ = Enumerable.Range(Guests.First, 6).Count(k => p.stage.Tag.Count(x => x == k) > 20); Is("guests: a young one for every subagent, " + seen_ + " of 6 in sight", p.guests.Count == 6 && seen_ >= 4); int kid = Enumerable.Range(Guests.First, 6).First(k => p.stage.Tag.Count(x => x == k) > 20); Point near_ = on(kid); int hitTag = p.Under(near_), all_ = 0, right_ = 0; for (int i = 0; i < p.stage.K; i++) { int tg = p.stage.Tag[i]; if (tg < Guests.First || tg >= Guests.Bottle) continue; all_++; Point kp = new Point(p.R.X + i % p.stage.W * p.made, p.R.Y + i / p.stage.W * p.made); if (!p.Panel.Contains(kp) && p.Under(kp) == tg && p.guests.Of(tg) == p.Life.Arm[0]) right_++; if (all_ == 200) { p.pick = ""; p.Press(kp, MouseButtons.Left); p.Release(kp, MouseButtons.Left); } } Is("guests: a click on one chooses its session, " + right_ + " of " + all_ + " pixels, the old point had tag " + hitTag + " for " + kid, all_ > 200 && right_ == all_ && p.pick == p.Life.Arm[0].Id); foreach (Moon m in p.Life.Arm[0].Moons.Take(4)) m.Done = true; for (int i = 0; i < 90; i++) p.Step(0.033); Is("guests: one that is done goes home", p.guests.Count == 2); p.Life.Arm[0] = null; for (int i = 0; i < 90; i++) p.Step(0.033); Is("guests: none stays without its session", p.guests.Count == 0);
                     p.Demo("mail"); p.Draw(g); Is("guests: three letters, three bottles", Enumerable.Range(Guests.Bottle, 3).All(k => p.stage.Tag.Count(x => x == k) > 30)); Point bp = on(Guests.Bottle + 1); p.Press(bp, MouseButtons.Left); p.Release(bp, MouseButtons.Left); Is("guests: a click opens the letter", p.Post && p.letter.Title == "Trail map"); List<Hit> mh = new List<Hit>(); p.Lay(mh); mh.First(h => h.Label == "DONE").Do(); Is("guests: a read letter is gone, the next one opens", p.Life.Mail.Count == 2 && p.Post && p.letter.Title == "Bread timer"); p.Read_(); p.Read_(); Is("guests: and after the last one the page is free", !p.Post && p.Life.Mail.Count == 0);
                     p.Demo("blot"); p.Draw(g); int ink_ = p.stage.Tag.Count(x => x == Guests.Word); for (int i = 0; i < 400; i++) p.Step(0.033); p.Draw(g); Is("guests: what failed is written in ink, " + ink_ + " pixels, and thins away", ink_ > 150 && p.stage.Tag.Count(x => x == Guests.Word) == 0 && Guests.Shorten("a/b.py::test_x") == "test_x");

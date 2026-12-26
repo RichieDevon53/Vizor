@@ -150,21 +150,36 @@ BASE = {SAND: ("33505c", 0), ROCK: ("2c414e", 0), STEEL: ("567c8d", 0), DARK: ("
 def blur(a, r):
     for ax in range(3): c = np.cumsum(np.pad(a, [(r + 1, r) if k == ax else (0, 0) for k in range(3)], mode="edge"), ax); a = (np.take(c, np.arange(2 * r + 1, c.shape[ax]), ax) - np.take(c, np.arange(0, c.shape[ax] - 2 * r - 1), ax)) / (2 * r + 1)
     return a
+KEY = np.array([-0.600, -0.120, 0.791]); KEY /= np.linalg.norm(KEY)      # the sun; the same as Kx, Ky, Kz in Stage.cs
+def reach_of(z, y, x, dirs):
+    """How many of the directions are free, per point. Each one is a sweep from the surface down: what is above a layer, slid along the ray, hides it."""
+    order = np.argsort(z, kind="stable"); zs, ys, xs = z[order], y[order], x[order]; cut = np.searchsorted(zs, np.arange(T + 2)); free = np.zeros((len(dirs), 1), np.float32); out = np.zeros((len(z), len(dirs)), bool)
+    for k, (dx, dy, dz) in enumerate(dirs):
+        sx, sy = -np.round(np.arange(T + 1) * dx / dz).astype(int), -np.round(np.arange(T + 1) * dy / dz).astype(int); ox, oy = -sx.min(), -sy.min(); hid = np.zeros((N + sy.max() + oy, N + sx.max() + ox), bool)
+        for h in range(T - 1, 0, -1):
+            a, b = cut[h], cut[h + 1]
+            if b > a: out[order[a:b], k] = ~hid[ys[a:b] + sy[h] + oy, xs[a:b] + sx[h] + ox]
+            hid[sy[h] + oy:sy[h] + oy + N, sx[h] + ox:sx[h] + ox + N] |= M[h] > 0
+    return out
 def bake():
-    base = np.zeros((32, 3)); own = np.zeros(32); lumw = np.array([0.3, 0.55, 0.15]); out = []
+    base = np.zeros((32, 3)); own = np.zeros(32); lumw = np.array([0.3, 0.55, 0.15]); parts = []
     for m, (h, gl) in BASE.items(): base[m] = (np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)]) / 255) ** 2.2; own[m] = gl
-    key = np.array([-0.45, -0.35, 0.82]); key /= np.linalg.norm(key); S, P = 176, 10; Lg = np.array(LIGHTS)
+    S, P = 176, 10; Lg = np.array(LIGHTS)
     for y0 in range(0, N, S):
         for x0 in range(0, N, S):
             ya, yb, xa, xb = max(0, y0 - P), min(N, y0 + S + P), max(0, x0 - P), min(N, x0 + S + P); m3 = M[:, ya:yb, xa:xb]; solid = m3 > 0; air = np.pad(~solid, 1, constant_values=True); seen = solid & (air[2:, 1:-1, 1:-1] | air[1:-1, 2:, 1:-1] | air[1:-1, :-2, 1:-1] | air[1:-1, 1:-1, 2:] | air[1:-1, 1:-1, :-2]); seen[0] = False
-            inner = np.zeros_like(seen); inner[:, y0 - ya:y0 - ya + min(S, N - y0), x0 - xa:x0 - xa + min(S, N - x0)] = True; z, y, x = np.nonzero(seen & inner); f = solid.astype(np.float32); b1 = blur(f, 2); gz, gy, gx = np.gradient(b1); n = -np.stack([gx[z, y, x], gy[z, y, x], gz[z, y, x]], -1); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-6; b2 = blur(f, 7); occ = np.clip(1.25 - 1.35 * b2[np.minimum(z + 6, T - 1), y, x], 0.25, 1); m = m3[z, y, x]; y, x = y + ya, x + xa
-            dif = np.clip(n @ key, 0, 1); yy, xx = y * 0.07, x * 0.07; net = np.clip(1 - np.abs(np.sin(xx + 1.3 * np.sin(yy)) + np.sin(yy * 1.2 + 1.2 * np.sin(xx * 0.9))) * 1.5, 0, 1) ** 2 * np.clip(n[:, 2], 0, 1); e = np.array([0.28, 0.42, 0.50]) * 0.42 * occ[:, None] + np.array([0.62, 0.92, 1.0]) * (0.80 * dif * occ + 0.75 * net * occ)[:, None]; e *= (0.50 + 0.50 * np.clip(1.30 - np.hypot(x - C0, y - C0) / 300, 0, 1))[:, None]; p = np.stack([x, y, z], -1).astype(np.float32)
-            for lx, ly, lz, power, reach in Lg:
-                far = reach * 1.9; dx = max(x0 - lx, 0, lx - x0 - S); dy = max(y0 - ly, 0, ly - y0 - S)
-                if dx * dx + dy * dy > far * far: continue
-                d = np.array([lx, ly, lz], np.float32) - p; r = np.linalg.norm(d, axis=1); k = np.clip(1 - r / far, 0, 1) ** 2 * power * (0.35 + 0.65 * np.clip((d * n).sum(1) / np.maximum(r, 1), 0, 1)); e += np.array([0.45, 0.95, 1.0]) * (2.3 * k)[:, None]
-            grain = np.where(np.isin(m, (SAND, ROCK, DECK, BONE, WOOD)), rng.choice([0.86, 1, 1.12], len(m)), 1.0); lum = np.maximum(1e-4, e @ lumw); q = np.exp(np.round(np.log(lum) * 5) / 5) / lum; col = base[m] * (e * q[:, None]) * grain[:, None] + base[m] * own[m][:, None]; ratio = (col @ lumw) / (base[m] @ lumw); out.append((z + T * (x + N * y.astype(np.int64)), m, np.clip(np.round(160 + 32 * np.log2(np.maximum(ratio, 1e-3))), 1, 255).astype(np.uint8)))
-    pos, m, l = (np.concatenate(k) for k in zip(*out)); o = np.argsort(pos); return pos[o].astype(np.int32), m[o], l[o]
+            inner = np.zeros_like(seen); inner[:, y0 - ya:y0 - ya + min(S, N - y0), x0 - xa:x0 - xa + min(S, N - x0)] = True; z, y, x = np.nonzero(seen & inner); f = solid.astype(np.float32); b1 = blur(f, 2); gz, gy, gx = np.gradient(b1); n = -np.stack([gx[z, y, x], gy[z, y, x], gz[z, y, x]], -1); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-6
+            near = np.clip(1.30 - 1.0 * blur(f, 4)[np.minimum(z + 3, T - 1), y, x], 0.45, 1); parts.append((z, y + ya, x + xa, n.astype(np.float32), m3[z, y, x], near.astype(np.float32)))
+    z, y, x, n, m, near = (np.concatenate(k) for k in zip(*parts)); start = [np.clip(np.round(c + 1.8 * n[:, k]).astype(int), 0, hi - 1) for c, k, hi in ((z, 2, T), (y, 1, N), (x, 0, N))]
+    # The sun is a small disc seen through moving water, so its shadows get softer with distance. The sky is everything above.
+    q = np.random.default_rng(3); a = np.arange(20) * 2.39996; r = np.sqrt((np.arange(20) + 0.5) / 20) * 0.085; e1 = np.cross(KEY, [0, 1, 0]); e1 /= np.linalg.norm(e1); e2 = np.cross(KEY, e1); sun = KEY + np.outer(np.cos(a) * r, e1) + np.outer(np.sin(a) * r, e2); sun /= np.linalg.norm(sun, axis=1, keepdims=True); lit = reach_of(*start, sun).mean(1)
+    k = np.arange(44); up = 1 - 0.72 * (k + 0.5) / 44; flat = np.sqrt(1 - up ** 2); sky = np.stack([np.cos(k * 2.39996) * flat, np.sin(k * 2.39996) * flat, up], 1); face = np.clip(n @ sky.T, 0, 1); open_ = (reach_of(*start, sky) * face).sum(1) / np.clip(sky[:, 2], 0, 1).sum()
+    dif = np.clip(n @ KEY, 0, 1) * lit; half = KEY + [0, 0, 1]; half /= np.linalg.norm(half); shine = np.isin(m, (STEEL, BRASS, GLASSY, RIM, DARK, DECK)) * np.where(m == DECK, 0.25, 1.0) * np.clip(n @ half, 0, 1) ** 26 * lit; bounce = np.clip(0.55 - 0.45 * n[:, 2], 0, 1) * np.clip(1 - (z - 18) / 70, 0, 1)
+    e = np.array([0.28, 0.42, 0.50]) * ((0.60 * open_ + 0.09 * bounce + 0.025) * near)[:, None] + np.array([0.62, 0.92, 1.0]) * (1.95 * dif * (0.6 + 0.4 * near) + 1.3 * shine)[:, None]; e *= (0.55 + 0.45 * np.clip(1.30 - np.hypot(x - C0, y - C0) / 300, 0, 1))[:, None]; pt = np.stack([x, y, z], -1).astype(np.float32)
+    for lx, ly, lz, power, reach in Lg:
+        far = reach * 1.9; w = np.nonzero((np.abs(x - lx) < far) & (np.abs(y - ly) < far))[0]; d = np.array([lx, ly, lz], np.float32) - pt[w]; r = np.linalg.norm(d, axis=1); k = np.clip(1 - r / far, 0, 1) ** 2 * power * (0.15 + 0.85 * np.clip((d * n[w]).sum(1) / np.maximum(r, 1), 0, 1)) * (0.4 + 0.6 * near[w]); e[w] += np.array([0.45, 0.95, 1.0]) * (3.4 * k)[:, None]
+    grain = np.where(np.isin(m, (SAND, ROCK, DECK, BONE, WOOD)), q.choice([0.93, 1, 1.06], len(m)), 1.0); lum = np.maximum(1e-4, e @ lumw); st = np.exp(np.round(np.log(lum) * 7) / 7) / lum; col = base[m] * (e * st[:, None]) * grain[:, None] + base[m] * own[m][:, None]; ratio = (col @ lumw) / (base[m] @ lumw); l = np.clip(np.round(160 + 32 * np.log2(np.maximum(ratio, 1e-3))), 1, 255).astype(np.uint8)
+    print("light: median", int(np.median(l)), "sun on", round(float(lit.mean()), 2)); pos = z + T * (x + N * y.astype(np.int64)); o = np.argsort(pos); return pos[o].astype(np.int32), m[o], l[o]
 
 
 # ---- where everything stands

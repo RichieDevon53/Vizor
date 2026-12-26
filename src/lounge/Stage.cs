@@ -21,10 +21,11 @@ namespace Vizor.Deck
         {
             if (key == He.Key) return ink; key = He.Key; Skin s = He.T; Func<Color, Color, double, Color> mix = He.Mix;
             Color[] c = { s.Bg, mix(s.Strong, s.Fg3, 0.12), mix(s.Surface, s.Strong, 0.85), mix(s.Strong, s.Fg3, 0.7), mix(s.Bg, s.Strong, 0.28), mix(s.Fg3, s.Fg2, 0.6), mix(s.Fg3, s.Inflow, 0.45), mix(s.Strong, s.Accent, 0.38), s.Fg3, mix(s.Strong, s.Accent, 0.85), mix(s.Accent, s.Fg, 0.8), mix(s.Strong, s.Accent, 0.10), mix(s.Accent, s.Fg, 0.25), mix(s.Strong, s.Accent, 0.9), mix(s.Strong, s.Accent, 0.62), mix(s.Surface, s.Strong, 0.55), mix(s.Strong, s.Fg3, 0.9), s.Tension, s.Fg, mix(s.Fg3, s.Fg2, 0.85), mix(s.Surface, s.Fg3, 0.5) };
-            for (int m = 0; m < Count; m++) for (int l = 0; l < 256; l++) { double k = Math.Pow(2, (l - 160) / 32.0) * 1.75; Func<int, int> to = v => (int)Math.Round(Math.Pow(1 - Math.Exp(-Lin(v) * k), 1 / 2.2) * 255); ink[m * 256 + l] = 255 << 24 | to(c[m].R) << 16 | to(c[m].G) << 8 | to(c[m].B); } return ink;
+            Func<Color, double[]> hue = v => { double r = Lin(v.R) + 0.02, g_ = Lin(v.G) + 0.02, b = Lin(v.B) + 0.02, y = 0.3 * r + 0.55 * g_ + 0.15 * b; return new[] { Math.Min(1.8, r / y), Math.Min(1.8, g_ / y), Math.Min(1.8, b / y) }; }; double[] cold = hue(mix(s.Strong, s.Accent, 0.25)), warm = hue(mix(s.Fg, s.Accent, 0.12));
+            for (int m = 0; m < Count; m++) for (int l = 0; l < 256; l++) { double k = Math.Pow(2, (l - 160) / 32.0) * 1.75; double u = Math.Max(-1, Math.Min(1, (l - 158) / 60.0)), a = Math.Abs(u) * (Glow[m] > 0 ? 0 : u < 0 ? 0.55 : 0.40); double[] w = u < 0 ? cold : warm; Func<int, int, int> to = (v, n) => (int)Math.Round(Math.Pow(1 - Math.Exp(-Lin(v) * k * (1 + (w[n] - 1) * a)), 1 / 2.2) * 255); ink[m * 256 + l] = 255 << 24 | to(c[m].R, 0) << 16 | to(c[m].G, 1) << 8 | to(c[m].B, 2); } return ink;
         }
         // From brightness to steps, in the few tones a drawn sprite has.
-        static readonly byte[] steps = Enumerable.Range(0, 1025).Select(i => (byte)Math.Max(1, Math.Min(255, 160 + 6.4 * Math.Round(5 * Math.Log(Math.Max(0.004, i / 256.0), 2))))).ToArray();
+        static readonly byte[] steps = Enumerable.Range(0, 1025).Select(i => (byte)Math.Max(1, Math.Min(255, 160 + 32 / 7.0 * Math.Round(7 * Math.Log(Math.Max(0.004, i / 256.0), 2))))).ToArray();
         public static int Step(double e) { return steps[(int)Math.Max(0, Math.Min(1024, e * 256))]; }
     }
 
@@ -33,8 +34,15 @@ namespace Vizor.Deck
     {
         public readonly int W, H, K; public readonly ushort[] Hit; public readonly float[] Near; public readonly byte[] Tag; public readonly int[] P; public readonly Bitmap B; GCHandle pin;
         public double CX, CY, Turn, PX, PY, Zoom = 1, Dim = 1; public double Flat = Tank.Pitch, Rise = Tank.Rise; double c = 1, s; int block = 1;   // the view, as Tank.Shoot takes it. Dim: how bright the day is
-        public const double Kx = -0.450, Ky = -0.350, Kz = 0.821;   // where the light comes from
+        public const double Kx = -0.600, Ky = -0.120, Kz = 0.791, Hx = -0.317, Hy = -0.063, Hz = 0.946;   // where the light comes from
         public Stage(int w, int h) { W = w; H = h; K = w * h; Hit = new ushort[K]; Near = new float[K]; Tag = new byte[K]; P = new int[K]; pin = GCHandle.Alloc(P, GCHandleType.Pinned); B = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, pin.AddrOfPinnedObject()); }
+        public const int Wide = 1100, Edge = 60; public byte[] Shade; int sx0 = int.MaxValue, sy0 = int.MaxValue, sx1 = -1, sy1 = -1; public bool Shaded { get { return sx1 >= 0; } }
+        public void Unshade() { if (Shade == null) Shade = new byte[Wide * Wide]; for (int y = sy0; y <= sy1; y++) Array.Clear(Shade, y * Wide + sx0, sx1 - sx0 + 1); sx0 = sy0 = int.MaxValue; sx1 = sy1 = -1; }
+        void Cast(double x, double y, double z, double r, int tag)
+        {
+            if (Shade == null || tag == 30 || tag == 33 || tag == Guests.Word || r < 0.8) return; double u = x - z * Kx / Kz + Edge, v = y - z * Ky / Kz + Edge; int x0 = Math.Max(0, (int)Math.Ceiling(u - r)), x1 = Math.Min(Wide - 1, (int)Math.Floor(u + r)), y0 = Math.Max(0, (int)Math.Ceiling(v - r)), y1 = Math.Min(Wide - 1, (int)Math.Floor(v + r)); if (x1 < x0 || y1 < y0) return; byte h = (byte)Math.Max(1, Math.Min(255, z)); double rr = r * r;
+            for (int b = y0; b <= y1; b++) for (int a = x0; a <= x1; a++) { double dx = a - u, dy = b - v; if (dx * dx + dy * dy > rr) continue; int i = b * Wide + a; if (Shade[i] < h) Shade[i] = h; } if (x0 < sx0) sx0 = x0; if (x1 > sx1) sx1 = x1; if (y0 < sy0) sy0 = y0; if (y1 > sy1) sy1 = y1;
+        }
         public void Dispose() { Free(); B.Dispose(); if (pin.IsAllocated) pin.Free(); }
         public void View(double cx, double cy, double turn, double px, double py, double zoom) { CX = cx; CY = cy; Turn = turn; PX = px; PY = py; Zoom = zoom; c = Math.Cos(turn); s = Math.Sin(turn); block = Math.Max(1, (int)Math.Floor(zoom + 0.01)); }
         // A lower eye, for a figure that stands alone.
@@ -45,11 +53,12 @@ namespace Vizor.Deck
 
         // How a ball is painted. Plain; an arm with a line of light on its back; or the body with plates and visor.
         public class Coat { public int Mat, Top = -1, Tag; public double DirX, DirY, Wide = 1, Extra; public Visor Body; }
+        static double Gloss(double nx, double ny, double nz, double front) { double g = Math.Max(0, nx * Hx + ny * Hy + nz * Hz), a = 1 - front; g *= g; g *= g; g *= g; g *= g; return 0.75 * g * g + 0.30 * a * a * a; }
         // The body has many balls over each other and an expensive skin: Lump only notes which ball is in front, Dress colours what is left to see.
         double[] lumps = new double[4 * 64]; int lumpN, lx0, lx1, ly0, ly1;
         public void Lump(double x, double y, double z, double r, Coat k)
         {
-            if (lumpN == 0) { lx0 = ly0 = int.MaxValue; lx1 = ly1 = -1; } if (lumpN >= 64) return; int id = lumpN++; lumps[id * 4] = x; lumps[id * 4 + 1] = y; lumps[id * 4 + 2] = z; lumps[id * 4 + 3] = r;
+            if (lumpN == 0) { lx0 = ly0 = int.MaxValue; lx1 = ly1 = -1; } if (lumpN >= 64) return; Cast(x, y, z, r, k.Tag); int id = lumpN++; lumps[id * 4] = x; lumps[id * 4 + 1] = y; lumps[id * 4 + 2] = z; lumps[id * 4 + 3] = r;
             double n0; PointF o = At(x, y, z, out n0); double rr = r * r, R = r * Zoom, iz = 1 / Zoom; int x0 = Math.Max(0, (int)Math.Floor((o.X - R) / block)), x1 = Math.Min((W - 1) / block, (int)Math.Floor((o.X + R) / block)), y0 = Math.Max(0, (int)Math.Floor((o.Y - R) / block)), y1 = Math.Min((H - 1) / block, (int)Math.Floor((o.Y + R) / block)); lx0 = Math.Min(lx0, x0); lx1 = Math.Max(lx1, x1); ly0 = Math.Min(ly0, y0); ly1 = Math.Max(ly1, y1);
             for (int by = y0; by <= y1; by++) { double b = ((by + 0.5) * block - o.Y) * iz, left = rr - b * b; if (left < 0) continue; int row = by * block * W; for (int bx = x0; bx <= x1; bx++) { double a = ((bx + 0.5) * block - o.X) * iz, q = left - a * a; if (q < 0) continue; int i = row + bx * block; float near = (float)(n0 + Math.Sqrt(q)); if (near < Near[i]) continue; Near[i] = near; Hit[i] = (ushort)(0x8000 | id); Tag[i] = (byte)k.Tag; } }
         }
@@ -58,18 +67,18 @@ namespace Vizor.Deck
             for (int by = ly0; by <= ly1; by++) for (int bx = lx0; bx <= lx1; bx++)
             {
                 int i = by * block * W + bx * block; if (Hit[i] < 0x8000 || Tag[i] != k.Tag) continue; int id = Hit[i] & 63; double x = lumps[id * 4], y = lumps[id * 4 + 1], z = lumps[id * 4 + 2], r = lumps[id * 4 + 3]; PointF o = At(x, y, z); double a = ((bx + 0.5) * block - o.X) / Zoom, b = ((by + 0.5) * block - o.Y) / Zoom, h = Math.Sqrt(Math.Max(0, r * r - a * a - b * b)), gy = Flat * b + Rise * h, nz = (-Rise * b + Flat * h) / r, nx = (a * c + gy * s) / r, ny = (-a * s + gy * c) / r;
-                double e = 0.17 + 0.80 * Dim * Math.Max(0, nx * Kx + ny * Ky + nz * Kz) + k.Extra; e *= 0.62 + 0.38 * Math.Max(0, Math.Min(1, 0.6 + nz)); int m = k.Body.Skin(x + nx * r, y + ny * r, z + nz * r, nz, ref e); ushort v = (ushort)(m << 8 | Mat.Step(e)); float near = Near[i]; int xe = Math.Min(W, (bx + 1) * block), ye = Math.Min(H, (by + 1) * block);
+                double e = 0.17 + 0.80 * Dim * Math.Max(0, nx * Kx + ny * Ky + nz * Kz) + k.Extra; e *= 0.62 + 0.38 * Math.Max(0, Math.Min(1, 0.6 + nz)); e += Gloss(nx, ny, nz, h / r); int m = k.Body.Skin(x + nx * r, y + ny * r, z + nz * r, nz, ref e); ushort v = (ushort)(m << 8 | Mat.Step(e)); float near = Near[i]; int xe = Math.Min(W, (bx + 1) * block), ye = Math.Min(H, (by + 1) * block);
                 for (int py = by * block; py < ye; py++) for (int px = bx * block; px < xe; px++) { int j = py * W + px; Hit[j] = v; Near[j] = near; Tag[j] = (byte)k.Tag; }
             }
             lumpN = 0;
         }
         public void Ball(double x, double y, double z, double r, Coat k)
         {
-            double n0; PointF o = At(x, y, z, out n0); double rr = r * r, R = r * Zoom; int x0 = (int)Math.Floor((o.X - R) / block), x1 = (int)Math.Floor((o.X + R) / block), y0 = (int)Math.Floor((o.Y - R) / block), y1 = (int)Math.Floor((o.Y + R) / block); if (x1 < 0 || y1 < 0 || x0 * block >= W || y0 * block >= H) return;
+            Cast(x, y, z, r, k.Tag); double n0; PointF o = At(x, y, z, out n0); double rr = r * r, R = r * Zoom; int x0 = (int)Math.Floor((o.X - R) / block), x1 = (int)Math.Floor((o.X + R) / block), y0 = (int)Math.Floor((o.Y - R) / block), y1 = (int)Math.Floor((o.Y + R) / block); if (x1 < 0 || y1 < 0 || x0 * block >= W || y0 * block >= H) return;
             for (int by = Math.Max(0, y0); by <= y1 && by * block < H; by++) for (int bx = Math.Max(0, x0); bx <= x1 && bx * block < W; bx++)
             {
                 double a = ((bx + 0.5) * block - o.X) / Zoom, b = ((by + 0.5) * block - o.Y) / Zoom, q = rr - a * a - b * b; if (q < 0) { if (R > block || bx != (int)(o.X / block) || by != (int)(o.Y / block)) continue; q = 0; } double h = Math.Sqrt(q); float near = (float)(n0 + h); int i = by * block * W + bx * block; if (near < Near[i]) continue;
-                double gy = Flat * b + Rise * h, nz = (-Rise * b + Flat * h) / r, nx = (a * c + gy * s) / r, ny = (-a * s + gy * c) / r; int m = k.Mat; double e = 0.17 + 0.80 * Dim * Math.Max(0, nx * Kx + ny * Ky + nz * Kz) + k.Extra; e *= 0.62 + 0.38 * Math.Max(0, Math.Min(1, 0.6 + nz));
+                double gy = Flat * b + Rise * h, nz = (-Rise * b + Flat * h) / r, nx = (a * c + gy * s) / r, ny = (-a * s + gy * c) / r; int m = k.Mat; double e = 0.17 + 0.80 * Dim * Math.Max(0, nx * Kx + ny * Ky + nz * Kz) + k.Extra; e *= 0.62 + 0.38 * Math.Max(0, Math.Min(1, 0.6 + nz)); if (m == Mat.Armor || m == Mat.Glass) e += Gloss(nx, ny, nz, h / r);
                 if (k.Top >= 0 && nz > 0.25 && Math.Abs(nx * k.DirY - ny * k.DirX) * r < k.Wide) { m = k.Top; if (Mat.Glow[m] > 0) e = 1.25; }
                 ushort v = (ushort)(m << 8 | Mat.Step(e)); int xe = Math.Min(W, (bx + 1) * block), ye = Math.Min(H, (by + 1) * block); for (int py = by * block; py < ye; py++) for (int px = bx * block; px < xe; px++) { int j = py * W + px; Hit[j] = v; Near[j] = near; Tag[j] = (byte)k.Tag; }
             }
