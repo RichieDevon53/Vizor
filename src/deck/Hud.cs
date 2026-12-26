@@ -114,7 +114,29 @@ namespace Vizor.Deck
             shape = key; W = w; H = h; ClientSize = new Size(w * K, h * K); BackColor = He.T.Bg;
             Region old = Region; Region = He.Shape(w, h, K); if (old != null) old.Dispose();
         }
-        protected override void OnPaint(PaintEventArgs e) { if (K != 1) e.Graphics.ScaleTransform(K, K); Px.Prep(e.Graphics); Draw(e.Graphics); }
+        // A page that draws on several threads waits for them, and Windows uses that wait to deliver a new size and even another paint. Two at once would swap the
+        // pictures under the first one, so the second waits its turn. An error must not get out of here: WinForms would show a white window with a red cross for good.
+        class Faulty : PixelForm { public int Drawn, Deep; public bool Bad = true; public override void Draw(Graphics g) { Drawn++; if (Bad) throw new InvalidOperationException(); using (Bitmap b = new Bitmap(4, 4)) using (Graphics q = Graphics.FromImage(b)) { int n = Drawn; OnPaint(new PaintEventArgs(q, new Rectangle(0, 0, 4, 4))); Deep = Drawn - n; } } }
+        public static void TestPaint(Action<string, bool> Is)
+        {
+            using (Faulty f = new Faulty()) using (Bitmap b = new Bitmap(40, 40)) using (Graphics g = Graphics.FromImage(b))
+            {
+                PaintEventArgs e = new PaintEventArgs(g, new Rectangle(0, 0, 40, 40)); bool quiet = true; try { f.OnPaint(e); } catch (Exception) { quiet = false; } Color c = b.GetPixel(20, 20); Is("paint: an error on a page stays inside, no red cross", quiet && f.failed == 1 && c.ToArgb() == He.T.Bg.ToArgb()); f.Bad = false; f.OnPaint(e); Is("paint: the next picture is drawn as usual", f.Drawn == 2 && f.failed == 0); Is("paint: a second paint waits for the first", f.Deep == 0 && !f.painting);
+            }
+        }
+        bool painting, late; int failed; string fault = "";
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (painting) { late = true; return; } painting = true; GraphicsState st = e.Graphics.Save();
+            try { if (K != 1) e.Graphics.ScaleTransform(K, K); Px.Prep(e.Graphics); Draw(e.Graphics); failed = 0; }
+            catch (Exception x)
+            {
+                failed++; Exception i = x is AggregateException && x.InnerException != null ? x.InnerException : x; string s = i.GetType().Name + " " + string.Join(" < ", (i.StackTrace ?? "").Split('\n').Take(5).Select(l => l.Trim()).ToArray()); if (s != fault) Log.Write("paint " + Text + ": " + (fault = s));
+                try { e.Graphics.Restore(st); e.Graphics.ResetClip(); e.Graphics.Clear(He.T.Bg); if (failed > 3) He.Text(e.Graphics, "This page could not be drawn. Try another size or page.", He.Prose, He.T.Fg2, 20, 60); } catch (Exception) { }
+            }
+            finally { painting = false; }
+            if ((late || failed > 0 && failed <= 3) && IsHandleCreated) BeginInvoke((Action)Invalidate); late = false;
+        }
         public abstract void Draw(Graphics g);
         // Rebuilding while a button is held must not lose the click: carry hover and press over to the same button.
         protected void Fresh(Action fill)
