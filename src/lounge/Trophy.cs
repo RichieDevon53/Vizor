@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Vizor.Deck
 {
@@ -15,7 +19,7 @@ namespace Vizor.Deck
     {
         public string Id = "", Shape = "cup", Tier = "bronze", Title = "", When = "", Line = "", Source = "";
         public bool Centerpiece, Locked, Builtin;
-        public int Progress, Target = 1, Slot = -1;   // Slot: -2 centerpiece, -1 off the shelf, >= 0 shelf or badge cell
+        public int Progress, Target = 1;
         public DateTime UnlockedAt = DateTime.MinValue;
     }
 
@@ -27,11 +31,11 @@ namespace Vizor.Deck
         public bool FocusOn;
     }
 
-    // The achievements hall: shelves of line-drawn trophies, one large lit plinth, a detail strip and a set of badges
-    // that only unlock from files the app really writes. Nothing here is invented for display.
+    // The trophy cabinet: walnut furniture with real 3D trophies, drawn by a page of our own in Microsoft's browser control.
+    // This side reads the files, decides what is earned, and lists it all in plain words when the browser is missing.
     class Trophy : Mode
     {
-        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture; static Trophy() { Web.Ready(); }
 
         class Def
         {
@@ -53,17 +57,13 @@ namespace Vizor.Deck
 
         public readonly List<Award> Items = new List<Award>();
         public readonly List<Award> Honors = new List<Award>();
-        public int Selected = -1, Hover = -1;
-        public double T;                                              // only moves while visible and motion is on
         public Func<DateTime> Clock = delegate { return DateTime.Now; };
-        public bool Away_ { get { return away; } }
         public int CenterIndex { get { return center; } }
-        public int HiddenHonors { get { return hidden; } }
         public bool Dry { get { return dry; } }
 
         Dictionary<string, DateTime> unlocked = new Dictionary<string, DateTime>();
         bool away = true, loaded, dry, blindAch;
-        int center = -1, hidden, unlockedBadges;
+        int center = -1, unlockedBadges;
 
         /* ==== reading: never throws, never writes the sources ==== */
 
@@ -228,21 +228,13 @@ namespace Vizor.Deck
 
         public void Reload()
         {
-            loaded = true; Selected = -1; Hover = -1; Drop();
+            loaded = true;
             Items.Clear(); Honors.Clear(); unlocked.Clear();
-            center = -1; hidden = 0; unlockedBadges = 0; blindAch = false;
+            center = -1; unlockedBadges = 0; blindAch = false;
 
             Honors.AddRange(ReadHonors(HonorsFile));
 
-            // The first honor marked centerpiece stands on the plinth; the rest take the eight shelf places.
             for (int i = 0; i < Honors.Count; i++) if (Honors[i].Centerpiece) { center = i; break; }
-            int slot = 0;
-            for (int i = 0; i < Honors.Count; i++)
-            {
-                if (i == center) Honors[i].Slot = -2;
-                else if (slot < 8) Honors[i].Slot = slot++;
-                else { Honors[i].Slot = -1; hidden++; }
-            }
             Items.AddRange(Honors);
 
             unlocked = ReadUnlocked(AchFile, out blindAch);
@@ -254,7 +246,7 @@ namespace Vizor.Deck
                 Def def = Defs[k];
                 Award a = new Award();
                 a.Id = def.Id; a.Title = def.Name; a.Line = def.Line; a.Shape = def.Shape; a.Tier = def.Tier;
-                a.Source = def.Source; a.Target = def.Target; a.Builtin = true; a.Slot = k;
+                a.Source = def.Source; a.Target = def.Target; a.Builtin = true;
                 int have = 0; try { have = def.Have(snap, now); } catch { have = 0; }
                 if (have < 0) have = 0;
                 DateTime at;
@@ -279,540 +271,95 @@ namespace Vizor.Deck
             }
             if (changed && !dry && !blindAch) { try { WriteUnlocked(AchFile, unlocked); } catch (Exception e) { Log.Write("trophy save: " + e.GetType().Name); } }
 
-            Selected = center >= 0 ? center : 0;
-            if (Selected >= Items.Count) Selected = Items.Count - 1;
         }
 
-        public Award Shown(out bool preview)
-        {
-            preview = false;
-            if (Items.Count == 0) return null;
-            int i = Hover >= 0 && Hover < Items.Count ? Hover : Selected;
-            preview = i != Selected;
-            if (i < 0 || i >= Items.Count) return null;
-            return Items[i];
-        }
+        /* ==== the page ==== */
 
-        /* ==== life ==== */
-
+        const string Site = "https://trophies.vizor.invalid/";   // never looked up: Vizor answers it itself, from its own exe
+        static readonly string[] files = { "page.html", "trophy.js", "SpaceGrotesk-Medium.ttf", "SpaceGrotesk-Bold.ttf", "IBMPlexMono-Regular.ttf", "IBMPlexMono-SemiBold.ttf" };
+        static readonly string[] rooms = { "ORBIT", "PET", "MUSIC", "TV", "GAMES" };
+        Control box, fresh; Task making; string state = "opening"; int visit, scroll; bool up;      // state: opening, ready, or why there is no cabinet. up: the page can take messages
         public override string Name { get { return "TROPHIES"; } }
-        public override string Foot { get { return "Hover previews   Click or arrows select   Esc closes"; } }
-        // The highlight crosses for a short part of its round. In between the page rests, so the widget on the same thread stays quick.
-        public override bool Live { get { return !away && Lounge.Moves && center >= 0 && T % Round <= Sweep; } }
-        const double Round = 6.5, Sweep = 1.7;
+        public override Space Fill { get { return Space.Whole; } }
+        public override string Foot { get { return state == "ready" ? "Move to tilt   Click takes a trophy out   Wheel, drag or arrows for the next cabinet" : "Wheel scrolls   Esc closes"; } }
+        public override bool Live { get { return false; } }
 
-        public override void Enter()
+        // What the cabinet holds, as the page takes it.
+        public string Contents()
         {
-            away = false; Reload();
+            return J.Text(new Dictionary<string, object> { { "type", "fill" }, { "skin", He.Key }, { "still", !Lounge.Moves },
+                { "honors", Honors.Select((a, i) => new Dictionary<string, object> { { "id", "honor" + i }, { "shape", a.Shape }, { "tier", a.Tier }, { "title", a.Title }, { "when", a.When }, { "line", a.Line }, { "centerpiece", i == center } }).ToList() },
+                { "earned", Items.Where(a => a.Builtin).Select(a => new Dictionary<string, object> { { "id", a.Id }, { "shape", a.Shape }, { "tier", a.Tier }, { "title", a.Title }, { "when", a.When }, { "line", a.Line }, { "locked", a.Locked }, { "have", a.Progress }, { "need", a.Target } }).ToList() } });
         }
-        public override void Leave() { away = true; Hover = -1; Drop(); }
-        public override void Shut() { away = true; Hover = -1; Drop(); }
-
-        public override void Step(double dt)
+        public override async void Enter()
         {
-            if (away || !Lounge.Moves) return;
-            if (center < 0) return;
-            T += dt; if (T > 1000000) T = 0;
-        }
-
-        /* ==== input ==== */
-
-        void Select_(int i)
-        {
-            if (Items.Count == 0) return;
-            if (i < 0) i = 0; if (i >= Items.Count) i = Items.Count - 1;
-            Selected = i;
-            if (Host != null && Host.Fake) { } // pictures and tests: nothing else to do
-            if (Host != null) Host.Invalidate();
-        }
-        void Move(int d)
-        {
-            if (Items.Count == 0) return;
-            int i = Selected < 0 ? 0 : (Selected + d) % Items.Count;
-            if (i < 0) i += Items.Count;
-            Hover = -1; Select_(i);
-        }
-        public override bool Key(Keys k)
-        {
-            if ((k & (Keys.Control | Keys.Alt)) != 0) return false;
-            Keys key = k & Keys.KeyCode;
-            if (key == Keys.Left || key == Keys.Up) { Move(-1); return true; }
-            if (key == Keys.Right || key == Keys.Down) { Move(1); return true; }
-            if (key == Keys.Home) { Hover = -1; Select_(0); return true; }
-            if (key == Keys.End) { Hover = -1; Select_(Items.Count - 1); return true; }
-            return false;   // Escape and everything else stays with the Lounge, as in the other rooms
-        }
-
-        public override void Press(Point p, MouseButtons b)
-        {
-            if (b != MouseButtons.Left) return;
-            int i = IndexAt(p); if (i < 0) return;
-            Hover = i; Select_(i);
-        }
-        public override void Drag(Point p)
-        {
-            int i = IndexAt(p);
-            if (i != Hover) { Hover = i; if (Host != null) Host.Invalidate(); }
-        }
-        public override void Release(Point p, MouseButtons b) { }
-
-        /* ==== geometry ==== */
-
-        Rectangle Box(int x, int y, int w, int h) { return new Rectangle(R.X + x, R.Y + y, w, h); }
-        Rectangle CenterRect { get { return Box(16, 42, 248, 220); } }
-        Rectangle HonorSlot(int k) { return Box(272 + (k % 4) * 120, 42 + (k / 4) * 114, 112, 106); }
-        Rectangle BuiltinSlot(int k) { return Box(16 + (k % 4) * 184, 288 + (k / 4) * 66, 176, 58); }
-        Rectangle DetailRect { get { return Box(12, 418, 736, 60); } }
-
-        public Rectangle SlotRect(int index)
-        {
-            if (index < 0 || index >= Items.Count) return Rectangle.Empty;
-            Award a = Items[index];
-            if (a.Builtin) return a.Slot >= 0 && a.Slot < Defs.Length ? BuiltinSlot(a.Slot) : Rectangle.Empty;
-            if (a.Slot == -2) return CenterRect;
-            if (a.Slot >= 0) return HonorSlot(a.Slot);
-            return Rectangle.Empty;
-        }
-        public int IndexAt(Point p)
-        {
-            for (int i = 0; i < Items.Count; i++) { Rectangle r = SlotRect(i); if (!r.IsEmpty && r.Contains(p)) return i; }
-            return -1;
-        }
-        Point CenterOf(Rectangle r) { return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
-
-        public override void Lay(List<Hit> hits)
-        {
-            if (!loaded) Reload();   // not from Draw: loading reads the sources and may write achievements.json
-            for (int i = 0; i < Items.Count; i++)
+            away = false; Reload(); if (Host.Fake) return; int turn = ++visit;
+            try
             {
-                Rectangle r = SlotRect(i);
-                if (r.IsEmpty) continue;
-                int n = i;
-                hits.Add(new Hit { R = r, Label = "trophy" + i, Do = delegate { Select_(n); } });
+                if (box == null) { state = "opening"; if (making == null || making.IsCompleted) making = Make(); await making; if (turn != visit || away) return; }
+                else { Wake(box); if (up) Send(box, Contents()); }
+                box.Bounds = Screen_(); box.Visible = true; if (Form.ActiveForm == Host) box.Focus();
             }
+            catch (Exception e) { Broken(e); }
+            Host.Invalidate();
         }
-
-        /* ==== pictures ==== */
-
-        public override void Demo(string state)
+        void Broken(Exception e)
         {
-            dry = true;
-            DateTime fixedNow = new DateTime(2026, 12, 26, 14, 0, 0);
-            Clock = delegate { return fixedNow; };
-            T = 1.15;   // a glint caught mid-sweep, when motion is on
-            Reload();
-            if (state == "first") Select_(0);
-            else if (state == "locked")
-            {
-                int pick = -1;
-                for (int i = 0; i < Items.Count; i++) if (Items[i].Builtin && Items[i].Locked && Items[i].Progress > 0) { pick = i; break; }
-                if (pick < 0) for (int i = 0; i < Items.Count; i++) if (Items[i].Builtin && Items[i].Locked) { pick = i; break; }
-                if (pick >= 0) Select_(pick);
-            }
-            else if (state.StartsWith("preview:"))
-            {
-                int n; if (int.TryParse(state.Substring(8), out n) && n >= 0 && n < Items.Count) Hover = n;
-            }
-            else if (center >= 0) Select_(center);
-            else Select_(0);
+            Log.Write("trophies: " + e.GetType().Name + " " + e.Message); Drop(); Web.Forget();
+            state = e.GetType().Name == "WebView2RuntimeNotFoundException" ? "The cabinet needs Microsoft's WebView2 runtime. Here is the list." : "The cabinet did not open. Here is the list.";
         }
+        void Drop() { if (fresh != null) fresh.Dispose(); if (box != null) box.Dispose(); box = fresh = null; up = false; }
+        public override void Leave() { away = true; visit++; if (box == null) return; box.Visible = false; try { if (up) Send(box, "{\"type\":\"sleep\"}"); Sleep_(box); } catch (Exception e) { Log.Write("trophies rest: " + e.GetType().Name); } }
+        public override void Shut() { away = true; visit++; Drop(); state = "opening"; }
+        Rectangle Screen_() { int k = PixelForm.K; return new Rectangle(R.X * k + 1, R.Y * k, Math.Max(1, R.Width * k - 2), Math.Max(1, R.Height * k)); }
+        public override void Fitted() { if (box != null) box.Bounds = Screen_(); scroll = 0; }
+        void Heard(string m)
+        {
+            if (m == "hello") { up = true; if (box != null || fresh != null) Send(box ?? fresh, Contents()); return; } if (away) return;
+            if (m == "ready") { state = "ready"; Host.Invalidate(); } else if (m == "leave") Host.Away(); else if (m == "tab") Host.Next(); else if (m == "lost") { Broken(new InvalidOperationException("the graphics driver stopped")); Host.Invalidate(); }
+            else if (m.StartsWith("room:") && rooms.Contains(m.Substring(5))) { Host.Go(m.Substring(5)); Host.Focus(); }
+        }
+        // Browser types stay inside these methods, so the rest works without them.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        async Task Make()
+        {
+            CoreWebView2Environment env = await Web.Env(); WebView2 v = new WebView2 { Visible = false, DefaultBackgroundColor = He.T.Bg }; fresh = v; up = false; v.Bounds = Screen_(); Host.Controls.Add(v);
+            await v.EnsureCoreWebView2Async(env); CoreWebView2 c = v.CoreWebView2; c.Settings.AreDevToolsEnabled = false; c.Settings.AreDefaultContextMenusEnabled = false; c.Settings.IsStatusBarEnabled = false; c.Settings.IsZoomControlEnabled = false; c.Settings.AreHostObjectsAllowed = false;
+            c.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            c.WebResourceRequested += delegate(object o, CoreWebView2WebResourceRequestedEventArgs e)
+            {
+                string n = e.Request.Uri.StartsWith(Site) ? e.Request.Uri.Substring(Site.Length) : "?"; if (n == "") n = files[0]; Stream d = files.Contains(n) ? Assembly.GetExecutingAssembly().GetManifestResourceStream(n.EndsWith(".ttf") ? n : "trophy." + n) : null; if (e.Request.Uri.StartsWith("data:") || e.Request.Uri.StartsWith("blob:")) return;
+                e.Response = d == null ? env.CreateWebResourceResponse(null, 404, "Not Found", "") : env.CreateWebResourceResponse(d, 200, "OK", "Content-Type: " + (n.EndsWith(".html") ? "text/html; charset=utf-8" : n.EndsWith(".js") ? "text/javascript; charset=utf-8" : "font/ttf") + "\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data: blob:");
+            };
+            c.WebMessageReceived += delegate(object o, CoreWebView2WebMessageReceivedEventArgs e) { if (!e.Source.StartsWith(Site)) return; string m; try { m = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; } Host.BeginInvoke((Action)delegate { if (v == box || v == fresh) Heard(m); }); };
+            c.NavigationStarting += delegate(object o, CoreWebView2NavigationStartingEventArgs e) { if (e.Uri != Site) e.Cancel = true; }; c.NewWindowRequested += delegate(object o, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
+            c.ProcessFailed += delegate(object o, CoreWebView2ProcessFailedEventArgs e) { CoreWebView2ProcessFailedKind k = e.ProcessFailedKind; if (k == CoreWebView2ProcessFailedKind.RenderProcessExited || k == CoreWebView2ProcessFailedKind.BrowserProcessExited) Host.BeginInvoke((Action)delegate { if (v != box && v != fresh) return; Broken(new InvalidOperationException(k.ToString())); Host.Invalidate(); }); };
+            c.Navigate(Site); box = v; fresh = null;
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)] static void Send(Control v, string json) { CoreWebView2 c = ((WebView2)v).CoreWebView2; if (c != null) c.PostWebMessageAsJson(json); }
+        [MethodImpl(MethodImplOptions.NoInlining)] static void Wake(Control v) { CoreWebView2 c = ((WebView2)v).CoreWebView2; if (c != null && c.IsSuspended) c.Resume(); }
+        [MethodImpl(MethodImplOptions.NoInlining)] static async void Sleep_(Control v) { try { await Task.Delay(300); CoreWebView2 c = v.IsDisposed || v.Visible ? null : ((WebView2)v).CoreWebView2; if (c != null) await c.TrySuspendAsync(); } catch (InvalidOperationException) { }   // opened again before it slept
+            catch (Exception e) { Log.Write("trophies sleep: " + e.GetType().Name); } }
 
-        /* ---- drawing ---- */
+        /* ==== the same in words, while there is no cabinet ==== */
 
-        static void Right(Graphics g, string s, Font f, Color c, float right, float y) { He.Text(g, s, f, c, right - He.Width(s, f), y); }
-
-        // Only the highlight moves, so the rest is kept as a picture until something on it changes.
-        Bitmap pic; string picKey = "";
-        void Drop() { if (pic != null) pic.Dispose(); pic = null; }
+        const int Row = 42;
+        int Most { get { return Math.Max(0, Items.Count * Row + 44 - R.Height); } }
+        public override void Wheel(int d) { scroll = Math.Max(0, Math.Min(Most, scroll - Math.Sign(d) * Row)); Host.Invalidate(); }
+        public override bool Key(Keys k) { if (k != Keys.Up && k != Keys.Down && k != Keys.PageUp && k != Keys.PageDown) return false; int d = k == Keys.Up ? Row : k == Keys.Down ? -Row : k == Keys.PageUp ? R.Height / 2 : -R.Height / 2; scroll = Math.Max(0, Math.Min(Most, scroll - d)); Host.Invalidate(); return true; }
+        public override void Lay(List<Hit> hits) { if (!loaded) Reload(); }   // not from Draw: loading reads the sources and may write achievements.json
         public override void Draw(Graphics g)
         {
-            int z = PixelForm.K; string key = He.Key + "|" + z + "|" + Selected + "|" + Hover + "|" + R;
-            if (pic == null || key != picKey)
+            Skin t = He.T; He.Fill(g, t.Bg, R.X, R.Y, R.Width, R.Height); if (state == "ready" && box != null) return;
+            if (state == "opening" && !Host.Fake) { string a = "Lighting the cabinet"; He.Text(g, a, He.Name, t.Fg2, R.X + (R.Width - He.Width(a, He.Name)) / 2, R.Y + R.Height / 2 - 10); return; }
+            int y = R.Y + 40 - scroll; for (int i = 0; i < Items.Count; i++, y += Row)
             {
-                Drop(); pic = new Bitmap(Math.Max(1, R.Width * z), Math.Max(1, R.Height * z), System.Drawing.Imaging.PixelFormat.Format32bppPArgb); picKey = key;
-                using (Graphics p = Graphics.FromImage(pic)) { if (z != 1) p.ScaleTransform(z, z); p.TranslateTransform(-R.X, -R.Y); Px.Prep(p); Page(p); }
+                if (y < R.Y + 34 || y > R.Bottom) continue; Award a = Items[i]; He.Fill(g, t.Border, R.X + 14, y + Row - 4, R.Width - 28, 1); string right = a.Builtin && a.Locked ? a.Progress.ToString("N0", Inv) + " / " + a.Target.ToString("N0", Inv) : a.When; float w = He.Width(right, He.Small);
+                He.Fill(g, a.Locked ? t.Strong : t.Accent, R.X + 14, y + 5, 3, 28); He.Text(g, He.Fit(a.Title, He.Name, R.Width - 60 - w), He.Name, a.Locked ? t.Fg2 : t.Fg, R.X + 26, y); He.Text(g, He.Fit(a.Line, He.Small, R.Width - 42), He.Small, t.Fg3, R.X + 26, y + 20); He.Text(g, right, He.Small, t.Fg2, R.Right - 14 - w, y + 3);
             }
-            Ink.Blit(g, pic, R.X, R.Y);
-            if (center >= 0 && Lounge.Moves) Glint(g, PieceBox);
+            He.Fill(g, t.Bg, R.X, R.Y, R.Width, 34); He.Text(g, He.Fit(state == "opening" ? Honors.Count == 0 ? "Your first honor stands here" : "Trophies" : state, He.Small, R.Width - 140), He.Small, t.Fg, R.X + 14, R.Y + 11); string n = unlockedBadges + " / " + Defs.Length + " EARNED"; He.Text(g, n, He.SmallB, t.Fg3, R.Right - 14 - He.Width(n, He.SmallB), R.Y + 11); He.Fill(g, t.Border, R.X, R.Y + 33, R.Width, 1);
         }
-        RectangleF PieceBox { get { Rectangle a = CenterRect; return new RectangleF(a.X + a.Width / 2 - 63, a.Y + 6, 126, 126); } }
-
-        void Page(Graphics g)
-        {
-            Skin k = He.T;
-            He.Fill(g, k.Bg, R.X, R.Y, R.Width, R.Height);
-            DrawHall(g, k);
-            DrawCenter(g, k);
-            DrawShelf(g, k);
-            DrawBadges(g, k);
-            DrawDetail(g, k);
-        }
-
-        void DrawHall(Graphics g, Skin k)
-        {
-            He.Text(g, "TROPHY ROOM", He.SmallB, k.Fg, R.X + 16, R.Y + 12);
-            string sub = "HALL OF HONORS";
-            He.Text(g, sub, He.Small, k.Fg3, R.X + 16 + He.Width("TROPHY ROOM", He.SmallB) + 10, R.Y + 12);
-            string count = Honors.Count + (Honors.Count == 1 ? " HONOR" : " HONORS");
-            if (HiddenHonors > 0) count += " (+" + HiddenHonors + " MORE)";
-            Right(g, count, He.Small, k.Fg3, R.X + 744, R.Y + 12);
-            He.Fill(g, k.Border, R.X + 16, R.Y + 34, 728, 1);
-        }
-
-        static void Glow(Graphics g, float cx, float cy, float rx, float ry, double strength)
-        {
-            if (strength <= 0) return;
-            SmoothingMode old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
-            for (int i = 5; i >= 1; i--)
-            {
-                double u = i / 5.0;
-                using (SolidBrush b = new SolidBrush(He.A(He.T.Accent, 0.038 * strength * (1.35 - u))))
-                    g.FillEllipse(b, cx - rx * (float)u, cy - ry * (float)u, 2 * rx * (float)u, 2 * ry * (float)u);
-            }
-            g.SmoothingMode = old;
-        }
-
-        void DrawCenter(Graphics g, Skin k)
-        {
-            Rectangle a = CenterRect; int cx = a.X + a.Width / 2;
-            He.Box(g, a, He.Mix(k.Bg, k.Surface, 0.6), k.Border);
-
-            // The cone of light from above and the pool on the plinth.
-            using (GraphicsPath cone = new GraphicsPath())
-            {
-                cone.AddPolygon(new[] { new PointF(a.X + 78, a.Y + 2), new PointF(a.X + 170, a.Y + 2), new PointF(a.X + 206, a.Y + 146), new PointF(a.X + 42, a.Y + 146) });
-                using (SolidBrush b = new SolidBrush(He.A(k.Accent, 0.035))) g.FillPath(b, cone);
-            }
-
-            Award piece = center >= 0 && center < Items.Count ? Items[center] : null;
-            double glow = piece == null ? 0.12 : piece.Tier == "legend" ? 1.0 : piece.Tier == "gold" ? 0.55 : piece.Tier == "silver" ? 0.38 : 0.26;
-            Glow(g, cx, a.Y + 62, 104, 74, glow);
-            Glow(g, cx, a.Y + 146, 86, 16, glow * 0.8);
-
-            // Plinth: top slab, body, base. Lit from the pool above.
-            Rectangle top = new Rectangle(cx - 76, a.Y + 142, 152, 8), body = new Rectangle(cx - 58, a.Y + 150, 116, 20), foot = new Rectangle(cx - 70, a.Y + 170, 140, 7);
-            He.Box(g, top, He.Mix(k.Focus, k.Accent, 0.10 * glow), k.Strong);
-            He.Box(g, body, k.Surface, k.Border);
-            He.Box(g, foot, k.Focus, k.Strong);
-            He.Fill(g, He.Mix(k.Border, k.Strong, 0.5), cx - 21, a.Y + 157, 42, 7);
-            He.Fill(g, He.Mix(k.Strong, k.Fg3, 0.4), cx - 16, a.Y + 160, 32, 1);
-
-            if (piece == null)
-            {
-                // A friendly empty plinth: no honors file, or nothing in it yet.
-                RectangleF ghost = new RectangleF(cx - 44, a.Y + 36, 88, 88);
-                Shape(g, ghost, "cup", "bronze", true, true);
-                string h1 = "The plinth is waiting", h2 = "Your honors will stand here";
-                He.Text(g, h1, He.Name, k.Fg2, cx - He.Width(h1, He.Name) / 2, a.Y + 180);
-                He.Text(g, h2, He.Small, k.Fg3, cx - He.Width(h2, He.Small) / 2, a.Y + 199);
-            }
-            else
-            {
-                Shape(g, PieceBox, piece.Shape, piece.Tier, false, true);
-                string title = He.Fit(piece.Title, He.Name, 232);
-                He.Text(g, title, He.Name, k.Fg, cx - He.Width(title, He.Name) / 2, a.Y + 180);
-                if (piece.When != "") { string whenc = He.Fit(piece.When, He.Small, 232); He.Text(g, whenc, He.Small, k.Fg3, cx - He.Width(whenc, He.Small) / 2, a.Y + 199); }
-            }
-
-            if (center >= 0 && Selected == center) He.Brackets(g, Rectangle.Inflate(a, -3, -3), k.Accent, 12);
-            else if (center >= 0 && Hover == center) He.Brackets(g, Rectangle.Inflate(a, -3, -3), He.A(k.Accent, 0.5), 10);
-        }
-
-        void DrawShelf(Graphics g, Skin k)
-        {
-            int shown = 0;
-            for (int i = 0; i < Honors.Count; i++)
-            {
-                Award h = Honors[i]; if (h.Slot < 0) continue;
-                Rectangle c = HonorSlot(h.Slot); shown++;
-                bool sel = Selected == i, hov = Hover == i;
-                He.Fill(g, hov ? k.Focus : He.Mix(k.Bg, k.Surface, 0.45), c.X, c.Y, c.Width, 58);
-                He.Fill(g, sel ? He.A(k.Accent, 0.5) : k.Border, c.X, c.Y + 58, c.Width, 1);
-                He.Fill(g, k.Strong, c.X + 6, c.Y + 59, 2, 3); He.Fill(g, k.Strong, c.Right - 8, c.Y + 59, 2, 3);
-                RectangleF box = new RectangleF(c.X + 33, c.Y + 5, 46, 46);
-                Shape(g, box, h.Shape, h.Tier, false, false);
-                List<string> lines = He.Wrap(h.Title, He.Small, c.Width - 8);
-                if (lines.Count > 2) { string rest = string.Join(" ", lines.Skip(1).ToArray()); lines = new List<string> { lines[0], He.Fit(rest, He.Small, c.Width - 8) }; }
-                int ty = lines.Count == 1 ? c.Y + 66 : c.Y + 63;
-                for (int q = 0; q < lines.Count; q++)
-                {
-                    string l = lines[q];
-                    He.Text(g, l, He.Small, sel ? k.Fg : k.Fg2, c.X + (c.Width - He.Width(l, He.Small)) / 2, ty + q * 12);
-                }
-                string tier = h.Tier.ToUpperInvariant();
-                He.Text(g, tier, He.Small, k.Fg3, c.X + (c.Width - He.Width(tier, He.Small)) / 2, lines.Count == 1 ? c.Y + 82 : c.Y + 89);
-                if (sel) He.Brackets(g, Rectangle.Inflate(c, 0, -4), k.Accent, 10);
-                else if (hov) He.Brackets(g, Rectangle.Inflate(c, 0, -4), He.A(k.Accent, 0.5), 9);
-            }
-            if (shown < 8)
-            {
-                // Unused shelf places keep a faint corner mark, so an uneven count reads as room left, not a hole.
-                for (int i = shown; i < 8; i++)
-                {
-                    Rectangle c = HonorSlot(i);
-                    He.Fill(g, He.Mix(k.Bg, k.Surface, 0.35), c.X, c.Y, c.Width, 58);
-                    He.Fill(g, k.Border, c.X, c.Y + 58, c.Width, 1);
-                    He.Brackets(g, Rectangle.Inflate(c, -10, -12), He.A(k.Strong, 0.55), 6);
-                }
-            }
-        }
-
-        static string Num(int v) { return v.ToString("N0", Inv); }
-
-        void DrawBadges(Graphics g, Skin k)
-        {
-            He.Fill(g, k.Border, R.X + 16, R.Y + 266, 728, 1);
-            He.Text(g, "EARNED IN VIZOR", He.SmallB, k.Fg, R.X + 16, R.Y + 272);
-            Right(g, unlockedBadges + " / " + Defs.Length + " UNLOCKED", He.Small, k.Fg3, R.X + 744, R.Y + 272);
-
-            for (int j = 0; j < Defs.Length; j++)
-            {
-                int i = Honors.Count + j; if (i >= Items.Count) break;
-                Award a = Items[i]; Rectangle r = BuiltinSlot(j);
-                bool sel = Selected == i, hov = Hover == i;
-                Color bg = sel ? He.Mix(k.Surface, k.Focus, 0.6) : hov ? k.Focus : He.Mix(k.Bg, k.Surface, 0.55);
-                Color edge = a.Locked ? k.Border : He.Mix(k.Border, k.Strong, 0.6);
-                He.Box(g, r, bg, edge);
-                RectangleF box = new RectangleF(r.X + 8, r.Y + 10, 38, 38);
-                Shape(g, box, a.Shape, a.Tier, a.Locked, false);
-                string name = He.Fit(a.Title, He.SmallB, r.Width - 54 - 8);
-                He.Text(g, name, He.SmallB, a.Locked ? k.Fg2 : k.Fg, r.X + 54, r.Y + 6);
-                string prog = a.Locked ? Num(a.Progress) + " / " + Num(a.Target) : "UNLOCKED";
-                He.Text(g, prog, He.Small, a.Locked ? k.Fg2 : k.Fg, r.X + 54, r.Y + 21);
-                He.Text(g, a.Tier.ToUpperInvariant(), He.Small, k.Fg3, r.X + 54, r.Y + 36);
-                if (sel) He.Brackets(g, Rectangle.Inflate(r, -1, -1), k.Accent, 10);
-                else if (hov) He.Brackets(g, Rectangle.Inflate(r, -1, -1), He.A(k.Accent, 0.5), 9);
-            }
-        }
-
-        void DrawDetail(Graphics g, Skin k)
-        {
-            Rectangle r = DetailRect;
-            He.Box(g, r, k.Surface, k.Border);
-            bool preview;
-            Award a = Shown(out preview);
-            if (a == null)
-            {
-                string msg = "Honors live in trophies.json";
-                He.Text(g, msg, He.Prose, k.Fg2, r.X + 68, r.Y + 20);
-                return;
-            }
-            RectangleF box = new RectangleF(r.X + 14, r.Y + 13, 34, 34);
-            Shape(g, box, a.Shape, a.Tier, a.Locked, false);
-
-            float tx = r.X + 60, right = r.Right - 14;
-            string when = a.When;
-            if (when == "") when = a.Locked ? "Not yet" : "";
-            float ww = He.Width(when, He.SmallB);
-            string title = He.Fit(a.Title, He.Title, Math.Max(40, right - tx - ww - 16));
-            He.Text(g, title, He.Title, a.Locked ? k.Fg2 : k.Fg, tx, r.Y + 3);
-            if (when != "") Right(g, when, He.SmallB, k.Fg2, right, r.Y + 7);
-
-            string line = a.Line == "" ? "No note." : a.Line;
-            He.Text(g, He.Fit(line, He.Prose, right - tx), He.Prose, k.Fg2, tx, r.Y + 25);
-
-            string left = a.Tier.ToUpperInvariant() + " \u00b7 " + a.Source.ToUpperInvariant();
-            He.Text(g, He.Fit(left, He.Small, 420), He.Small, k.Fg3, tx, r.Y + 43);
-            string status = a.Builtin ? (a.Locked ? "LOCKED " + Num(a.Progress) + " / " + Num(a.Target) : "UNLOCKED") : "HONOR";
-            status += preview ? " \u00b7 PREVIEW" : " \u00b7 SELECTED";
-            Right(g, status, He.Small, k.Fg2, right, r.Y + 43);
-        }
-
-        // Slow highlight crossing the centerpiece. Only drawn when motion is on.
-        void Glint(Graphics g, RectangleF box)
-        {
-            double cycle = T % Round; if (cycle > Sweep) return;
-            double u = cycle / Sweep, fade = Math.Sin(u * Math.PI); if (fade <= 0.01) return;
-            GraphicsState st = g.Save();
-            g.SetClip(new Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height), CombineMode.Intersect);
-            SmoothingMode old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
-            float x = (float)(box.X - 26 + (box.Width + 52) * u);
-            using (GraphicsPath band = new GraphicsPath())
-            using (SolidBrush b = new SolidBrush(He.A(He.T.Accent, 0.07 * fade)))
-            {
-                band.AddPolygon(new[] { new PointF(x, box.Y), new PointF(x + 16, box.Y), new PointF(x - 8, box.Bottom), new PointF(x - 24, box.Bottom) });
-                g.FillPath(b, band);
-
-            }
-            g.SmoothingMode = old;
-            g.Restore(st);
-        }
-
-        /* ---- shapes: line art on a 100 x 100 box, tiers told apart by detail ---- */
-
-        static PointF Pt(RectangleF b, double x, double y) { return new PointF((float)(b.X + x * b.Width / 100.0), (float)(b.Y + y * b.Height / 100.0)); }
-        static RectangleF RectU(RectangleF b, double x, double y, double w, double h) { return new RectangleF((float)(b.X + x * b.Width / 100.0), (float)(b.Y + y * b.Height / 100.0), (float)(w * b.Width / 100.0), (float)(h * b.Height / 100.0)); }
-        static PointF[] Poly(RectangleF b, params double[] xy)
-        {
-            PointF[] q = new PointF[xy.Length / 2];
-            for (int i = 0; i < q.Length; i++) q[i] = Pt(b, xy[i * 2], xy[i * 2 + 1]);
-            return q;
-        }
-        static void DrawPath(Graphics g, RectangleF b, Pen p, params double[] xy) { g.DrawPolygon(p, Poly(b, xy)); }
-
-        static void Shape(Graphics g, RectangleF b, string shape, string tier, bool locked, bool big)
-        {
-            Skin k = He.T;
-            SmoothingMode old = g.SmoothingMode; PixelOffsetMode oldPx = g.PixelOffsetMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            Color inkC = locked ? He.A(k.Fg3, 0.55) : big ? k.Fg : He.Mix(k.Fg2, k.Fg, 0.45);
-            Color detC = locked ? He.A(k.Fg3, 0.38) : He.Mix(k.Fg2, k.Fg, 0.2);
-            float lw = big ? 1.7f : b.Width >= 40 ? 1.25f : 1.05f;
-            using (Pen p = new Pen(inkC, lw))
-            using (Pen d = new Pen(detC, Math.Max(1f, lw * 0.85f)))
-            using (SolidBrush fill = new SolidBrush(He.A(k.Fg3, 0.13)))
-            {
-                p.LineJoin = LineJoin.Round; d.LineJoin = LineJoin.Round;
-                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; d.StartCap = LineCap.Round; d.EndCap = LineCap.Round;
-                switch (shape)
-                {
-                    case "cup": Cup(g, b, tier, locked, p, d, fill); break;
-                    case "medal": Medal(g, b, tier, locked, p, d, fill); break;
-                    case "shield": Shield(g, b, tier, locked, p, d, fill); break;
-                    case "ribbon": Ribbon(g, b, tier, locked, p, d, fill); break;
-                    default: Star(g, b, tier, locked, p, d, fill); break;
-                }
-            }
-            g.SmoothingMode = old; g.PixelOffsetMode = oldPx;
-        }
-
-        static void Cup(Graphics g, RectangleF b, string tier, bool locked, Pen p, Pen d, SolidBrush fill)
-        {
-            PointF[] bowl = Poly(b, 26, 20, 74, 20, 68, 38, 58, 53, 50, 58, 42, 53, 32, 38);
-            using (GraphicsPath bp = new GraphicsPath()) { bp.AddPolygon(bowl); if (locked) g.FillPath(fill, bp); g.DrawPolygon(p, bowl); }
-            using (GraphicsPath h = new GraphicsPath())
-            {
-                h.AddBezier(Pt(b, 27, 25), Pt(b, 13, 25), Pt(b, 13, 44), Pt(b, 32, 47));
-                h.AddBezier(Pt(b, 73, 25), Pt(b, 87, 25), Pt(b, 87, 44), Pt(b, 68, 47));
-                g.DrawPath(p, h);
-            }
-            g.DrawLine(p, Pt(b, 50, 58), Pt(b, 50, 76));
-            g.DrawLine(p, Pt(b, 37, 77), Pt(b, 63, 77));
-            using (GraphicsPath baseP = new GraphicsPath())
-            {
-                baseP.AddRectangle(RectU(b, 30, 82, 40, 6)); if (locked) g.FillPath(fill, baseP); g.DrawPath(p, baseP);
-            }
-            if (locked) return;
-            if (tier == "silver" || tier == "gold" || tier == "legend") g.DrawLine(d, Pt(b, 34, 31), Pt(b, 66, 31));
-            if (tier == "gold" || tier == "legend") g.DrawLine(d, Pt(b, 39, 41), Pt(b, 61, 41));
-            if (tier == "gold") { g.DrawLine(d, Pt(b, 46, 68), Pt(b, 54, 68)); }
-            if (tier == "legend")
-            {
-                // A crown of rays above the rim, and a second rim line inside the bowl.
-                for (int i = 0; i < 5; i++) { double x = 34 + i * 8; g.DrawLine(d, Pt(b, x, 15), Pt(b, x + (i == 2 ? 0 : (i < 2 ? 1.5 : -1.5)), 6 + Math.Abs(2 - i) * 1.5)); }
-                PointF[] inner = Poly(b, 34, 23, 38, 38, 44, 48, 50, 52, 56, 48, 62, 38, 66, 23);
-                g.DrawLines(d, inner);
-            }
-        }
-
-        static void Medal(Graphics g, RectangleF b, string tier, bool locked, Pen p, Pen d, SolidBrush fill)
-        {
-            PointF[] l = Poly(b, 33, 4, 45, 4, 50, 34, 41, 34), r = Poly(b, 67, 4, 55, 4, 50, 34, 59, 34);
-            using (GraphicsPath rp = new GraphicsPath())
-            {
-                rp.AddPolygon(l); rp.AddPolygon(r);
-                if (locked) g.FillPath(fill, rp);
-                g.DrawPolygon(p, l); g.DrawPolygon(p, r);
-            }
-            RectangleF circle = RectU(b, 27, 35, 46, 46), inner = RectU(b, 35, 43, 30, 30);
-            if (locked) g.FillEllipse(fill, circle);
-            g.DrawEllipse(p, circle);
-            if (locked) return;
-            if (tier == "silver" || tier == "gold" || tier == "legend") g.DrawEllipse(d, inner);
-            if (tier == "gold" || tier == "legend")
-            {
-                g.DrawPolygon(d, Poly(b, 50, 49, 57, 58, 50, 67, 43, 58));
-            }
-            if (tier == "legend")
-            {
-                g.DrawEllipse(d, RectU(b, 21, 29, 58, 58));
-                for (int i = 0; i < 8; i++)
-                {
-                    double a = i * Math.PI / 4, cx = 50, cy = 58;
-                    g.DrawLine(d, Pt(b, cx + Math.Cos(a) * 30, cy + Math.Sin(a) * 30), Pt(b, cx + Math.Cos(a) * 36, cy + Math.Sin(a) * 36));
-                }
-            }
-        }
-
-        static void Star(Graphics g, RectangleF b, string tier, bool locked, Pen p, Pen d, SolidBrush fill)
-        {
-            PointF[] outer = StarPts(b, 50, 51, 38, 16.5);
-            using (GraphicsPath sp = new GraphicsPath()) { sp.AddPolygon(outer); if (locked) g.FillPath(fill, sp); g.DrawPolygon(p, outer); }
-            if (locked) return;
-            if (tier == "silver" || tier == "gold" || tier == "legend")
-            {
-                PointF[] mid = StarPts(b, 50, 51, 24, 10.5);
-                g.DrawPolygon(d, mid);
-            }
-            if (tier == "gold" || tier == "legend")
-            {
-                g.DrawEllipse(d, RectU(b, 46, 47, 8, 8));
-            }
-            if (tier == "legend")
-            {
-                for (int i = 0; i < 5; i++)
-                {
-                    double a = (-90 + i * 72) * Math.PI / 180;
-                    g.DrawLine(d, Pt(b, 50 + Math.Cos(a) * 41, 51 + Math.Sin(a) * 41), Pt(b, 50 + Math.Cos(a) * 46, 51 + Math.Sin(a) * 46));
-                }
-            }
-        }
-        static PointF[] StarPts(RectangleF b, double cx, double cy, double ro, double ri)
-        {
-            PointF[] q = new PointF[10];
-            for (int i = 0; i < 10; i++)
-            {
-                double a = (-90 + i * 36) * Math.PI / 180, r = i % 2 == 0 ? ro : ri;
-                q[i] = Pt(b, cx + Math.Cos(a) * r, cy + Math.Sin(a) * r);
-            }
-            return q;
-        }
-
-        static void Shield(Graphics g, RectangleF b, string tier, bool locked, Pen p, Pen d, SolidBrush fill)
-        {
-            using (GraphicsPath outer = new GraphicsPath())
-            {
-                outer.AddLine(Pt(b, 24, 12), Pt(b, 76, 12)); outer.AddLine(Pt(b, 76, 12), Pt(b, 76, 45));
-                outer.AddBezier(Pt(b, 76, 45), Pt(b, 76, 62), Pt(b, 63, 79), Pt(b, 50, 89));
-                outer.AddBezier(Pt(b, 50, 89), Pt(b, 37, 79), Pt(b, 24, 62), Pt(b, 24, 45));
-                outer.CloseFigure();
-                if (locked) g.FillPath(fill, outer);
-                g.DrawPath(p, outer);
-            }
-            if (locked) return;
-            if (tier == "silver" || tier == "gold" || tier == "legend")
-            {
-                g.DrawLines(d, Poly(b, 32, 20, 68, 20, 68, 45, 62, 61, 50, 76, 38, 61, 32, 45, 32, 20));
-            }
-            if (tier == "gold" || tier == "legend")
-            {
-                g.DrawLines(d, Poly(b, 37, 40, 50, 54, 63, 40));
-            }
-            if (tier == "legend")
-            {
-                for (int i = 0; i < 3; i++) { double x = 42 + i * 8; g.DrawLine(d, Pt(b, x, 8), Pt(b, x, 2)); }
-                g.DrawLine(d, Pt(b, 50, 22), Pt(b, 50, 74));
-            }
-        }
-
-        static void Ribbon(Graphics g, RectangleF b, string tier, bool locked, Pen p, Pen d, SolidBrush fill)
-        {
-            PointF[] tails = Poly(b, 35, 40, 65, 40, 65, 90, 50, 78, 35, 90);
-            using (GraphicsPath tp = new GraphicsPath()) { tp.AddPolygon(tails); if (locked) g.FillPath(fill, tp); g.DrawPolygon(p, tails); }
-            RectangleF rosette = RectU(b, 36, 11, 28, 28), inner = RectU(b, 43, 18, 14, 14), halo = RectU(b, 31, 6, 38, 38);
-            if (locked) g.FillEllipse(fill, rosette);
-            g.DrawEllipse(p, rosette);
-            if (locked) return;
-            if (tier == "silver" || tier == "gold" || tier == "legend") g.DrawEllipse(d, inner);
-            if (tier == "gold" || tier == "legend") g.DrawPolygon(d, Poly(b, 50, 20, 54, 25, 50, 30, 46, 25));
-            if (tier == "legend")
-            {
-                g.DrawEllipse(d, halo);
-                for (int i = 0; i < 3; i++) { double x = 44 + i * 6; g.DrawLine(d, Pt(b, x, 4), Pt(b, x, 0.5)); }
-                g.DrawLine(d, Pt(b, 41, 54), Pt(b, 59, 54));
-            }
-            else if (tier == "silver") g.DrawLine(d, Pt(b, 40, 54), Pt(b, 60, 54));
-        }
+        public override void Demo(string s) { dry = true; DateTime now = new DateTime(2026, 12, 26, 14, 0, 0); Clock = delegate { return now; }; Reload(); if (s == "missing") state = "The cabinet needs Microsoft's WebView2 runtime. Here is the list."; }
 
         /* ==== headless checks, in the same shape as the other rooms ==== */
 
@@ -840,7 +387,7 @@ namespace Vizor.Deck
                 m.Enter();
                 Award[] b = m.Items.ToArray();
                 Is("trophy: eight badges are built in", b.Length == 8 && Defs.Length == 8 && b.All(x => x.Builtin && x.Locked && x.Progress == 0));
-                Is("trophy: empty room keeps the plinth empty and selects first badge", m.CenterIndex < 0 && m.Honors.Count == 0 && m.Selected == 0);
+                Is("trophy: an empty room keeps the plinth empty", m.CenterIndex < 0 && m.Honors.Count == 0);
                 Is("trophy: no achievements file is made when nothing is earned", !File.Exists(AchFile));
                 m.Leave();
 
@@ -910,45 +457,12 @@ namespace Vizor.Deck
                 File.WriteAllText(Path.Combine(hallDir, "lounge.json"), "{\"mines.best.0\":42.1}", Encoding.UTF8);
                 Trophy hall = new Trophy { Host = new Lounge(true), R = new Rectangle(0, 62, 760, 480) };
                 hall.Clock = delegate { return day; }; hall.Enter();
-                Is("trophy: centerpiece is selected first", hall.CenterIndex == 0 && hall.Selected == 0 && hall.Items.Count == 11);
-                bool preview;
-                Award shown = hall.Shown(out preview);
-                Is("trophy: selected item owns the detail strip", shown != null && shown.Title == "First Honor" && !preview);
-                Rectangle slot2 = hall.SlotRect(2);
-                hall.Drag(new Point(slot2.X + 10, slot2.Y + 10));
-                shown = hall.Shown(out preview);
-                Is("trophy: hover previews another item without selecting it", hall.Hover == 2 && hall.Selected == 0 && shown != null && shown.Title == "Third Honor" && preview);
-                hall.Drag(new Point(0, 62));   // outside every slot
-                Award after = hall.Shown(out preview);
-                Is("trophy: leaving a slot ends the preview", hall.Hover == -1 && after != null && after.Title == "First Honor" && !preview);
-                hall.Key(Keys.Right);
-                Is("trophy: right arrow selects next and clears preview", hall.Selected == 1 && hall.Hover == -1);
-                hall.Key(Keys.Left); hall.Key(Keys.Left);
-                Is("trophy: left arrow wraps around", hall.Selected == hall.Items.Count - 1);
-                hall.Key(Keys.Up);
-                Is("trophy: up arrow steps back", hall.Selected == hall.Items.Count - 2);
+                Is("trophy: the centerpiece is known", hall.CenterIndex == 0 && hall.Items.Count == 11);
+                object page = J.Obj(hall.Contents()); List<object> hs_ = J.List(J.Get(page, "honors")), es_ = J.List(J.Get(page, "earned"));
+                Is("trophy: the page gets every honor and achievement", hs_.Count == 3 && es_.Count == 8 && J.Yes(hs_[0], "centerpiece") && !J.Yes(hs_[1], "centerpiece") && J.Str(hs_[0], "title") == "First Honor");
+                Is("trophy: with the real progress", es_.Any(x => J.Str(x, "id") == "mine-over-matter" && J.Num(x, "have") == 1 && J.Num(x, "need") == 3 && J.Yes(x, "locked")));
                 Is("trophy: Escape stays with the Lounge", !hall.Key(Keys.Escape) && !hall.Key(Keys.Control | Keys.Right));
-                List<Hit> hits = new List<Hit>(); hall.Lay(hits);
-                Hit h = hits.FirstOrDefault(x => x.Label == "trophy3");
-                Is("trophy: every visible award has a hit", hits.Count == 3 + 8 && h != null);
-                if (h != null) h.Do();
-                Is("trophy: click selects that award", hall.Selected == 3);
-                Rectangle bs = hall.SlotRect(hall.Honors.Count + 2);
-                hall.Press(new Point(bs.X + 5, bs.Y + 5), MouseButtons.Left);
-                Is("trophy: press on a badge selects it too", hall.Selected == hall.Honors.Count + 2);
-                Is("trophy: no two hit rectangles overlap", !AnyOverlap(hits));
-
-                // Motion and leaving
-                PixelForm.Motion = true; hall.Leave();
-                Is("trophy: leaving stops the glint clock", !hall.Live);
-                double t0 = hall.T; hall.Step(0.1);
-                Is("trophy: nothing moves after leaving", hall.T == t0 && hall.Hover == -1);
-                hall.Enter(); double t1 = hall.T; hall.Step(0.05);
-                Is("trophy: the glint runs while the room is open", hall.Live && hall.T > t1);
-                PixelForm.Motion = false;
-                Is("trophy: reduced motion stops the glint", !hall.Live);
-                double t2 = hall.T; hall.Step(0.05);
-                Is("trophy: reduced motion holds still", hall.T == t2);
+                Is("trophy: all files of the page travel in the exe", files.All(f => { using (Stream d = Assembly.GetExecutingAssembly().GetManifestResourceStream(f.EndsWith(".ttf") ? f : "trophy." + f)) return d != null && d.Length > 1000; }));
 
                 // Drawing holds for every state without throwing or writing honors
                 string honorsBefore = File.ReadAllText(Path.Combine(hallDir, "trophies.json"));
@@ -960,7 +474,7 @@ namespace Vizor.Deck
                 File.WriteAllText(Path.Combine(hallDir, "trophies.json"), "{not json", Encoding.UTF8);
                 hall.Enter();
                 using (Graphics g = Graphics.FromImage(new Bitmap(10, 10))) hall.Draw(g);
-                Is("trophy: a damaged honors file still draws", hall.Honors.Count == 0 && hall.CenterIndex == -1 && hall.Selected == 0);
+                Is("trophy: a damaged honors file still draws", hall.Honors.Count == 0 && hall.CenterIndex == -1);
                 hall.Shut();
                 ConfigStore.DataDir = save2;
             }
@@ -973,11 +487,6 @@ namespace Vizor.Deck
                 ConfigStore.DataDir = save; PixelForm.Motion = motion;
                 try { Directory.Delete(dir, true); } catch { }
             }
-        }
-        static bool AnyOverlap(List<Hit> hits)
-        {
-            for (int i = 0; i < hits.Count; i++) for (int j = i + 1; j < hits.Count; j++) if (Rectangle.Intersect(hits[i].R, hits[j].R).Width > 0 && Rectangle.Intersect(hits[i].R, hits[j].R).Height > 0) return true;
-            return false;
         }
     }
 }

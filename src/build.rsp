@@ -16,6 +16,8 @@
 /r:assets\webview2\Microsoft.Web.WebView2.WinForms.dll
 /resource:assets\ascii\ascii.bin,ascii.bin
 /resource:assets\tank\tank.bin,tank.bin
+/resource:assets\trophy\page.html,trophy.page.html
+/resource:assets\trophy\trophy.js,trophy.trophy.js
 /resource:assets\stacks\ship.png,stack.ship.png
 /resource:assets\stacks\ship-s.png,stack.ship-s.png
 /r:System.dll
