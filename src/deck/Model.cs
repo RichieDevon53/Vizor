@@ -109,7 +109,10 @@ namespace Vizor.Deck
             Sess s; if (!All.TryGetValue(id, out s)) All[id] = s = new Sess { Id = id };
             s.Begin(); s.Outcome = ""; s.Unseen = false; s.Cwd = folder; s.Hint = text.Replace("\r", "").Split('\n')[0]; s.Expect = true; s.LastActive = Unix(DateTime.UtcNow);
         }
-        public Sess Clash(Sess s) { return All.Values.FirstOrDefault(o => Folders.Clash(s, o)); }
+        // The one that changed the same file comes before one that is only in the same folder.
+        public Sess Clash(Sess s) { return All.Values.Where(o => o != s && s.Active && o.Active && (Folders.Clash(s, o) || Folders.Both(s, o).Count > 0)).OrderByDescending(o => Folders.Both(s, o).Count).FirstOrDefault(); }
+        // What waits for a person: questions first, the oldest at the top, then turns that failed and were not looked at.
+        public List<Sess> Needs() { return All.Values.Where(s => s.Status == "waiting").OrderBy(s => s.AskedAt).Concat(All.Values.Where(s => !s.Active && s.Unseen && Failed(s)).OrderByDescending(s => s.LastActive)).ToList(); }
 
         // Rows of session.active_list. Returns the sessions whose event log should be read now.
         public List<Sess> Rows(List<object> rows)

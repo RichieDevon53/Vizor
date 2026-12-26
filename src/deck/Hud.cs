@@ -258,6 +258,7 @@ namespace Vizor.Deck
         }
         public Gateway Gw; public Iris Ir; public Quota Quota = new Quota(null); public Net Net = new Net(""); public Queue Line = new Queue(""); public Focus Time = new Focus(); public Action FocusMenu = delegate { }; public bool Calm; public int Held; public Action NewTask = delegate { }, LineMenu = delegate { }; public bool Collapsed; public int Tab;
         public Action NextTheme = delegate { }, ToggleSound = delegate { }, Ask = delegate { }, Settings = delegate { }, Lounge = delegate { }, Moved = delegate { }, Relayout = delegate { }, PickDevice = delegate { };
+        public Action Needs = delegate { }; Rectangle pillAt; bool Asked { get { return Gw.T.Needs().Count > 0; } }
         public Action<Sess> Picked = delegate { }; public Action<string> Open = delegate { };
         public HeldInbox Inbox; public NotificationRules Rules = new NotificationRules();
         public ServiceMonitor Services = new ServiceMonitor();
@@ -317,6 +318,7 @@ namespace Vizor.Deck
 
         void Lay()
         {
+            if (Asked && pillAt.Width > 0) Hits.Add(new Hit { R = pillAt, Label = "needs", Name = "What needs you", Role = "button", Do = delegate { Needs(); } });
             if (Collapsed) { HideServiceFields(); PlaceTimelineBox(); return; }
             if (Tab == 0)
             {
@@ -1493,8 +1495,8 @@ namespace Vizor.Deck
             g.SmoothingMode = SmoothingMode.None;
             float x = He.Track(g, "VIZOR", He.MonoB, t.Fg, 30, 9, 1.4f);
             string sum = wait > 0 ? wait + (wait == 1 ? " NEEDS YOU" : " NEED YOU") : Net.Bad != "" ? Net.Word : Time.On && !Calm ? "FOCUS" + (Held > 0 ? ", " + Held + " HELD" : "") : Calm ? "IN A CALL" + (Held > 0 ? ", " + Held + " HELD" : "") : Gw.State == "connecting" ? "CONNECTING" : Gw.State == "offline" ? "HERMES OFF" : work > 0 ? work + " WORKING" : done > 0 ? done + " DONE" : "ALL QUIET";
-            int sw = (int)He.Width(sum, He.Small) + 14; Rectangle pill = new Rectangle(W - 34 - sw, 8, sw, 18);
-            He.Box(g, pill, wait > 0 ? He.Mix(t.Muted, t.Tension, 0.14) : t.Muted, wait > 0 ? t.Tension : t.Strong); He.Text(g, sum, He.Small, wait > 0 ? t.Tension : t.Fg, pill.X + 7, 10);
+            int sw = (int)He.Width(sum, He.Small) + 14; Rectangle pill = new Rectangle(W - 34 - sw, 8, sw, 18); Hit pillHit = Hits.FirstOrDefault(h => h.Label == "needs"); bool pillOver = pillHit != null && Over == pillHit; if (pillAt != pill) { pillAt = pill; if (pillHit != null) pillHit.R = pill; else if (Asked) Hits.Add(new Hit { R = pill, Label = "needs", Name = "What needs you", Role = "button", Do = delegate { Needs(); } }); }
+            He.Box(g, pill, wait > 0 ? He.Mix(t.Muted, t.Tension, pillOver ? 0.34 : 0.14) : pillOver ? t.Focus : t.Muted, wait > 0 ? t.Tension : t.Strong); He.Text(g, sum, He.Small, wait > 0 ? t.Tension : t.Fg, pill.X + 7, 10);
             if (Time.On && !Calm && !string.IsNullOrEmpty(Time.Goal))
             {
                 string focusGoal = Time.Goal.Trim();

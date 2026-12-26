@@ -57,7 +57,7 @@ namespace Vizor.Deck
             hud.ServicesChanged = SaveServices;
             inbox.ExpireStale(DateTime.UtcNow);
             if (configRead) try { configSeen = File.Exists(configFile) ? File.GetLastWriteTimeUtc(configFile) : DateTime.MinValue; } catch { }
-            hud.Relayout = Stack; hud.Moved = Save; hud.Picked = Pick; hud.Ask = () => Ask(); hud.Settings = () => Settings(); hud.NextTheme = () => NextTheme(); hud.ToggleSound = Mute; hud.Open = OpenFile; hud.PickDevice = Devices; hud.NewTask = NewTask; hud.Lounge = Relax; hud.LineMenu = LineMenu; hud.Time = time; hud.FocusMenu = FocusMenu; time.Load(J.Get(c, "focus")); time.Ended = Over;
+            hud.Relayout = Stack; hud.Moved = Save; hud.Picked = Pick; hud.Needs = Needs; hud.Ask = () => Ask(); hud.Settings = () => Settings(); hud.NextTheme = () => NextTheme(); hud.ToggleSound = Mute; hud.Open = OpenFile; hud.PickDevice = Devices; hud.NewTask = NewTask; hud.Lounge = Relax; hud.LineMenu = LineMenu; hud.Time = time; hud.FocusMenu = FocusMenu; time.Load(J.Get(c, "focus")); time.Ended = Over;
             if (c.ContainsKey("pet")) Pet_ = J.Yes(c, "pet"); if (c.ContainsKey("quietCalls")) QuietCalls = J.Yes(c, "quietCalls"); folder = J.Str(c, "folder"); net.Changed = hud.Build;
             line.Launch = k => gw.Begin(k.Text, k.Folder, k.Id, sid => k.Sid = sid); line.Gate = Room; line.Changed = hud.Build; gw.T.Left = line.Left; WireQueueNotices();
             away = new Away(File.Exists(Alive) ? File.GetLastWriteTime(Alive) : DateTime.MinValue); watch.Interval = 2000; watch.Tick += delegate { Watch(); }; watch.Start();
@@ -512,6 +512,13 @@ namespace Vizor.Deck
         }
 
         // A row click brings back its open questions, or shows the last reply.
+        // One thing opens at once, more of them are listed. Nothing is answered from the list.
+        void Needs()
+        {
+            List<Sess> l = gw.T.Needs(); if (l.Count == 0) return; if (l.Count == 1) { Pick(l[0]); return; } ContextMenuStrip m = NewMenu();
+            foreach (Sess s in l) { Sess k = s; bool ask = s.Status == "waiting"; Prompt p = s.Prompts.FirstOrDefault(); string what = !ask ? "failed" : p == null || p.Kind == "other" ? "waits for you" : p.Kind == "approval" ? "needs your OK" : "has a question", since = ask ? Hud.Ago((DateTime.Now - s.AskedAt).TotalSeconds) : Hud.Ago(Tracker.Unix(DateTime.UtcNow) - s.LastActive), name = Tracker.Name(s); if (name.Length > 46) name = name.Substring(0, 45) + "..."; m.Items.Add((PixelForm.Hidden ? "Session" : name.Replace("&", "&&")) + "  " + what + ", " + since, null, delegate { if (gw.T.Needs().Contains(k)) Pick(k); }); }
+            m.Show(Cursor.Position);
+        }
         void Pick(Sess s)
         {
             s.Unseen = false;

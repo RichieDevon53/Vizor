@@ -109,6 +109,11 @@ namespace Vizor.Deck
                 || (p + "\\").StartsWith(temp + "\\", StringComparison.OrdinalIgnoreCase) || (p + "\\").StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase) || (p + "\\").StartsWith(Clean(Gateway.Home()) + "\\cache\\", StringComparison.OrdinalIgnoreCase);
         }
         static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        // Files that both sessions changed in the turn they are in now. Only what a tool reported, so an empty list does not prove that they stay apart.
+        public static List<string> Both(Sess a, Sess b) { HashSet<string> l = new HashSet<string>(b.Did.Files.Select(f => Full(b, f)), StringComparer.OrdinalIgnoreCase); return a.Did.Files.Select(f => Full(a, f)).Where(l.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+        static string Full(Sess s, string f) { f = Clean(f); return f.Contains(":") || f.StartsWith("\\\\") || s.Cwd == "" ? f : Clean(s.Cwd + "\\" + f); }
+        // What the clash is about, in a few words.
+        public static string Shared(Sess a, Sess b) { List<string> l = Both(a, b); return l.Count == 0 ? "" : "both changed " + Short(l[0]) + (l.Count > 1 ? " and " + (l.Count - 1) + " more" : ""); }
         public static bool Clash(Sess a, Sess b)
         {
             if (a == b || !a.Active || !b.Active) return false;

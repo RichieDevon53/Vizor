@@ -657,7 +657,7 @@ namespace Vizor.Deck
                 He.Print(g, He.Fit(line, He.Small, right - b.X - 40 - (s.Active ? 34 : 0)), He.Small, wait || quiet > 0 || kind == "fail" ? t.Tension : kind == "done" ? He.Good : kind == "idle" ? t.Fg3 : t.Fg2, hot, b.X + 40, b.Y + 25, age, 20, 220);
                 Sess other = Clash(s); float mx = b.X + 40;
                 if (s.From != "") { He.Text(g, s.From, He.SmallB, sel || hov || s.Active ? t.Fg2 : t.Fg3, mx, b.Y + 41); mx += He.Width(s.From + " ", He.SmallB) + 2; }
-                string at = (sel || hov ? Folders.Tail(s.Cwd, He.Small, right - mx) : Grouped && other == null ? "" : Folders.Short(s.Cwd)) + (other != null ? ", also used by " + Tracker.Name(other) : "");
+                string at = (sel || hov ? Folders.Tail(s.Cwd, He.Small, right - mx) : Grouped && other == null ? "" : Folders.Short(s.Cwd)) + (other == null ? "" : Folders.Shared(s, other) != "" ? ", " + Folders.Shared(s, other) + " with " + Tracker.Name(other) : ", also used by " + Tracker.Name(other));
                 He.Text(g, He.Fit(at, He.Small, right - mx), He.Small, other != null ? t.Tension : sel || hov || s.Active || wait ? t.Fg2 : t.Fg3, mx, b.Y + 41);
                 if (plan) He.Steps(g, s, b.X + 40, b.Y + 57, right - b.X - 40, hot, PixelForm.Motion ? ms : 0);
                 if (s.Active) He.Pulse(g, s, right, b.Y + 37, hot, age);
@@ -687,7 +687,7 @@ namespace Vizor.Deck
                 string about = run ? (ds.Next == null ? "Last step: " + ds.DoingText : "Next: " + ds.Next.Text) : (ds.Prompts.Count > 0 ? ds.Prompts[0].Text : ds.LastReply == "" ? "No reply yet." : ds.LastReply);
                 He.Text(g, He.Fit(about, He.Prose, pb.Width - 20), He.Prose, t.Fg2, pb.X + 10, pb.Y + 26);
                 Sess dOther = Clash(ds);
-                string dir = dOther != null ? "same folder as " + Tracker.Name(dOther) : ds.Active && !dWait && Pace != null ? Pace.Say(ds) : Folders.Tail(ds.Cwd, He.Small, pb.Width - 130);
+                string dir = dOther != null ? (Folders.Shared(ds, dOther) != "" ? Folders.Shared(ds, dOther) + " with " : "same folder as ") + Tracker.Name(dOther) : ds.Active && !dWait && Pace != null ? Pace.Say(ds) : Folders.Tail(ds.Cwd, He.Small, pb.Width - 130);
                 string tag = dWait ? "CLICK TO ANSWER" : run ? ds.Done + "/" + ds.Steps.Count + " STEPS" : locked ? "CLICK TO FREE" : "CLICK TO LOCK";
                 float tw = He.Width(tag, He.SmallB);
                 He.Text(g, He.Fit(dir, He.Small, pb.Width - 30 - tw), He.Small, dOther != null ? t.Tension : t.Fg2, pb.X + 10, pb.Y + 50);

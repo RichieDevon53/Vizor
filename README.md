@@ -25,7 +25,7 @@ A native tray app (.NET Framework WinForms): one exe, no dependencies.
 
 ## Widget
 
-A small panel that stays on the desktop. Drag its header to move it, click the header to fold it. It only takes the keyboard when you click Reply or New task.
+A small panel that stays on the desktop. Drag its header to move it, click the header to fold it. It only takes the keyboard when you click Reply or New task. Click NEEDS YOU in the header to go to the question; with more than one, or with failed turns, you get a list. A session that changes the same file as another one says which file.
 
 - **Sessions:** what each [Hermes](https://hermes-agent.nousresearch.com) session is doing, with cards to answer approvals and questions. It shows how long the turn has run and, when the agent keeps a to-do list, the current step and how many are done. Hover over a session to see the next step. Without a list there is no percentage, because Vizor does not guess one. Click a session to reply to it or stop its turn; a reply sent while it works runs after that turn. When an agent has produced nothing for 5 minutes, or 12 during a long command, a card tells you it may be stuck.
 - **Where a session runs:** each row shows where it was opened (`PC`, `WA` for WhatsApp, or the name Hermes gives it) and the folder it started in. Hover for the full path. When two busy sessions share a folder or Git repository, both rows say so in red. Your home folder, drive roots, and temporary folders never count.
