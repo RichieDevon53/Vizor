@@ -14,7 +14,7 @@ namespace Vizor.Deck
         public static void Run(Action<bool, string> check)
         {
             Action<string, bool> Is = (name, ok) => check(ok, name);
-            Voice.Tests(Is); Orbit.Tests(Is); Board.Tests(Is); Chart.Tests(Is); Sketch.Tests(Is); Music.Tests(Is); Tv.Tests(Is); Station.Tests(Is); Mini.Tests(Is); Ascii.Tests(Is); Focus.Tests(Is); Disk.Tests(Is); Trace.Tests(Is); Stack.Tests(Is); Pet.Tests(Is); Inky.Tests(Is); Perch.Tests(Is); Paper.Tests(Is); Diary.Tests(Is); Blocks.Tests(Is); Chess.Tests(Is); Mines.Tests(Is); Tiles.Tests(Is); Games.Tests(Is);
+            Voice.Tests(Is); Orbit.Tests(Is); Board.Tests(Is); Chart.Tests(Is); Finder.Tests(Is); Sketch.Tests(Is); Music.Tests(Is); Tv.Tests(Is); Station.Tests(Is); Mini.Tests(Is); Ascii.Tests(Is); Focus.Tests(Is); Disk.Tests(Is); Trace.Tests(Is); Stack.Tests(Is); Pet.Tests(Is); Inky.Tests(Is); Perch.Tests(Is); Paper.Tests(Is); Diary.Tests(Is); Blocks.Tests(Is); Chess.Tests(Is); Mines.Tests(Is); Tiles.Tests(Is); Games.Tests(Is);
             Tracker t = new Tracker(); List<string> log = new List<string>();
             t.Finished = s => log.Add("done " + s.Id + " " + s.Outcome); t.Opened = p => log.Add("open " + p.Id); t.Settled = p => log.Add("closed " + p.Id);
             Action<string> poll = json => { List<Sess> r = t.Rows(Rows(json)); t.EndOfPoll(r); };
