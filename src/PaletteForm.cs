@@ -20,6 +20,7 @@ namespace Vizor
     {
         const int HOTKEY_ID = 0x4A01;
         const int HOTKEY_SCREEN_ID = 0x4A02;
+        const int HOTKEY_HERMES_ID = 0x4A03;
         const int WM_HOTKEY = 0x0312;
 
         /* A second launch asks the running copy to show itself. */
@@ -46,6 +47,7 @@ namespace Vizor
         List<Turn> recent = new List<Turn>();
         string apiKey = "", apiKeySource = "none";
         bool settingsOpen, exiting, allowVisible, hasShot;
+        bool toHermes;                        // the next question goes to Hermes, once
         DateTime lastHiddenAt = DateTime.MinValue;
         int baseWidth = 744;
 
@@ -65,8 +67,8 @@ namespace Vizor
 
         // settings view
         DoubleBufferedPanel panelSettings;
-        Label lblSetTitle, lblShortcut, lblScreenShortcut, lblModel, lblScreenModel, lblApi, lblBaseUrl;
-        TextBox txtShortcut, txtScreenShortcut, txtApiKey, txtBaseUrl;
+        Label lblSetTitle, lblShortcut, lblScreenShortcut, lblHermesShortcut, lblModel, lblScreenModel, lblApi, lblBaseUrl;
+        TextBox txtShortcut, txtScreenShortcut, txtHermesShortcut, txtApiKey, txtBaseUrl;
         ModelField cmbModel, cmbScreenModel;
         ModelPicker pickProvider, pickLeave, pickSide, pickSize, pickMotion;
         Label lblLeave, lblSide, lblSize, lblMotion, lblLang;
@@ -85,7 +87,7 @@ namespace Vizor
         Deck.Desk desk;                       // the widget: sessions, today, MoM, jobs
         ContextMenuStrip trayMenu;
         string shortcutError = "";
-        string screenShortcutError = "";
+        string screenShortcutError = "", hermesShortcutError = "";
 
         // motion
         Tween heightTween, fadeTween;
@@ -169,7 +171,7 @@ namespace Vizor
 
         void SetCue()
         {
-            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, hasShot ? Lang.T("Ask about this screen") : Lang.T("Ask anything")); } catch { }
+            if (input.IsHandleCreated) try { SendMessage(input.Handle, 0x1501, (IntPtr)1, toHermes ? Lang.T("Ask Hermes once") : hasShot ? Lang.T("Ask about this screen") : Lang.T("Ask anything")); } catch { }
         }
 
         void BuildHeader()
@@ -204,7 +206,7 @@ namespace Vizor
             header.Controls.Add(btnClear);
 
             keyHint = new KeyHintControl();
-            keyHint.Caption = PrettyShortcut(hasShot ? cfg.screenShortcut : cfg.shortcut);
+            keyHint.Caption = PrettyShortcut(cfg.shortcut);
             header.Controls.Add(keyHint);
 
             btnGear = MakeIcon("settings", delegate { if (settingsOpen) CloseSettings(); else OpenSettings(); });
@@ -213,6 +215,15 @@ namespace Vizor
             divider = new Panel();
             divider.BackColor = Theme.Line;
             Controls.Add(divider);
+
+            destBar = new DoubleBufferedPanel();
+            destBar.BackColor = Theme.Bg;
+            destBar.Paint += DestinationPaint;
+            destBar.MouseDown += DestinationClick;
+            destBar.MouseMove += delegate(object s, MouseEventArgs e) { destBar.Cursor = destination != null && !destination.CanSend && destFix.Contains(e.Location) ? Cursors.Hand : Cursors.Default; };
+            destBar.AccessibleName = Lang.T("Destination");
+            destBar.Visible = false;
+            Controls.Add(destBar);
         }
 
         void BuildHome()
@@ -225,6 +236,8 @@ namespace Vizor
                 Theme.Lens(e.Graphics, HistoryItem.LensAt, HistoryItem.LensOn);
             };
             Controls.Add(panelHome);
+
+            BuildSnippets();
 
             lblRecent = new Label();
             lblRecent.AutoSize = false;
@@ -280,6 +293,11 @@ namespace Vizor
             panelSettings.Controls.Add(lblScreenShortcut);
             txtScreenShortcut = MakeTextBox();
             panelSettings.Controls.Add(fieldHosts[txtScreenShortcut]);
+
+            lblHermesShortcut = MakeFieldLabel(Lang.T("Ask Hermes once shortcut"));
+            panelSettings.Controls.Add(lblHermesShortcut);
+            txtHermesShortcut = MakeTextBox();
+            panelSettings.Controls.Add(fieldHosts[txtHermesShortcut]);
 
             lblModel = MakeFieldLabel(Lang.T("Answer model"));
             panelSettings.Controls.Add(lblModel);
@@ -412,7 +430,7 @@ namespace Vizor
             int drop = StripH - Edge - Theme.P(2);
             int gearX = Width - Theme.P(14) - Theme.P(28);
             btnGear.SetBounds(gearX, drop + Theme.P(18), Theme.P(28), Theme.P(28));
-            keyHint.Caption = PrettyShortcut(hasShot ? cfg.screenShortcut : cfg.shortcut);
+            keyHint.Caption = PrettyShortcut(toHermes ? cfg.hermesShortcut : hasShot ? cfg.screenShortcut : cfg.shortcut);
             int khW = keyHint.MeasureWidth();
             keyHint.SetBounds(gearX - Theme.P(8) - khW, drop + Theme.P(21), khW, Theme.P(22));
             btnClear.SetBounds(keyHint.Left - Theme.P(2) - Theme.P(24), drop + Theme.P(18), Theme.P(24), Theme.P(28));
@@ -432,6 +450,14 @@ namespace Vizor
             UpdatePanelVisibility();
             int contentH = settingsOpen ? LayoutSettings() : LayoutHome();
             int top = HeadH + 1;
+            int barH = DestinationHeight();
+            if (destBar != null)
+            {
+                destBar.Visible = barH > 0;
+                destBar.SetBounds(Edge, top, Width - 2 * Edge, barH);
+                destBar.Invalidate();
+                top += barH;
+            }
             panelHome.SetBounds(Edge, top, Width - 2 * Edge, contentH);
             panelSettings.SetBounds(Edge, top, Width - 2 * Edge, contentH);
             AnimateHeight(top + contentH + Edge);
@@ -464,24 +490,33 @@ namespace Vizor
         {
             int padX = Theme.P(18);
             int W = Width - padX * 2;
-            int y = Theme.P(11);
+            int snippetH = LayoutSnippets();
+            int y = snippetH + Theme.P(11);
             lblRecent.SetBounds(padX - Theme.P(2), y, Theme.P(240), Theme.P(22));
-            lblRecent.Text = hasShot ? Lang.T("Only sent when you press Enter, to ") + cfg.Info().Name : Lang.T("Recent");
+            lblRecent.Text = toHermes ? Lang.T("One question, one answer. The session is deleted afterwards.") : hasShot ? Lang.T("Only sent when you press Enter, to ") + cfg.Info().Name : Lang.T("Recent");
             lblRecent.Width = TextRenderer.MeasureText(lblRecent.Text, lblRecent.Font).Width + Theme.P(8);
             btnClearHistory.Text = hasShot ? Lang.T("Remove screen") : Lang.T("Clear");
-            btnClearHistory.Visible = hasShot || history.Count > 0;
+            btnClearHistory.Visible = !toHermes && (hasShot || history.Count > 0);
             int chw = btnClearHistory.MeasureWidth(Theme.P(10));
             btnClearHistory.SetBounds(Width - padX - chw + Theme.P(6), y, chw, Theme.P(24));
             y += Theme.P(24) + Theme.P(4);
-            if (hasShot) { homeEmpty.Visible = false; return y + Theme.P(7); }
+            int visibleCount = toHermes || hasShot ? 0 : historyItems.Count;
+            if (!toHermes && !hasShot && visibleCount > 0)
+            {
+                // Keep the whole palette inside the working area: at 150/200% DPI six rows plus a
+                // snippet card can be taller than the screen, clipping the oldest rows.
+                int room = Screen.FromPoint(Cursor.Position).WorkingArea.Height - (HeadH + 1) - DestinationHeight() - Edge - y;
+                while (visibleCount > 0 && visibleCount * (HistoryItem.Base + ItemGap) + HistoryItem.Spare > room) visibleCount--;
+            }
+            for (int k = 0; k < historyItems.Count; k++) historyItems[k].Visible = !toHermes && !hasShot && k < visibleCount;
+            if (hasShot || toHermes) { homeEmpty.Visible = false; return y + Theme.P(7); }
 
-            int visibleCount = 0;
             homeTop = y;
-            visibleCount = historyItems.Count;
             PlaceItems();
             if (visibleCount > 0) y += visibleCount * (HistoryItem.Base + ItemGap) + HistoryItem.Spare;
             if (visibleCount == 0)
             {
+                if (historyItems.Count > 0) { homeEmpty.Visible = false; y += Theme.P(7); return y; }
                 homeEmpty.Visible = true;
                 Size sz = TextRenderer.MeasureText(homeEmpty.Text, homeEmpty.Font, new Size(W - Theme.P(4), int.MaxValue), TextFormatFlags.WordBreak);
                 int h = sz.Height + Theme.P(10);
@@ -592,6 +627,7 @@ namespace Vizor
             y += Theme.P(24) + Theme.P(6);
 
             y = FieldRow(y, lblShortcut, fieldHosts[txtShortcut], lblScreenShortcut, fieldHosts[txtScreenShortcut]);
+            y = FieldRow(y, lblHermesShortcut, fieldHosts[txtHermesShortcut], null, null);
             y = FieldRow(y, lblProvider, pickProvider, lblApi, fieldHosts[txtApiKey]);
             y = FieldRow(y, lblModel, cmbModel, lblScreenModel, cmbScreenModel);
             lblNote.SetBounds(padX, y - Theme.P(6), W, Theme.P(18));
@@ -646,7 +682,7 @@ namespace Vizor
             float y = (h - Theme.Label.GetHeight(g)) / 2f;
             Theme.Track(g, "Vizor", Theme.LabelBold, s.Fg, Theme.P(30), y);
             // Where the next question goes, always in sight.
-            string to = cfg.Info().Name + " / " + (hasShot && cfg.screenModel.Length > 0 ? cfg.screenModel : cfg.model);
+            string to = DestinationShown ? "" : toHermes ? "Hermes / " + Lang.T("one question") : DestinationName() + " / " + (hasShot && cfg.screenModel.Length > 0 ? cfg.screenModel : cfg.model);
             using (SolidBrush b = new SolidBrush(s.Fg3)) g.DrawString(to, Theme.Label, b, header.Width - Theme.P(16) - AnswerLayout.Measure(to, Theme.Label), y, AnswerLayout.Format);
             Theme.DrawMark(g, MarkRect());
         }
@@ -704,6 +740,7 @@ namespace Vizor
             }
             UnregisterHotKey(Handle, HOTKEY_ID);
             UnregisterHotKey(Handle, HOTKEY_SCREEN_ID);
+            UnregisterHotKey(Handle, HOTKEY_HERMES_ID);
             answer.Dispose();
             pointer.Dispose();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -725,6 +762,12 @@ namespace Vizor
                 {
                     Log("WM_HOTKEY monitor");
                     AskAboutScreen();
+                    return;
+                }
+                if (id == HOTKEY_HERMES_ID)
+                {
+                    Log("WM_HOTKEY hermes");
+                    AskHermes();
                     return;
                 }
             }
@@ -821,7 +864,8 @@ namespace Vizor
             if (!IsHandleCreated) return false;
             bool a = RegisterOne(HOTKEY_ID, cfg.shortcut, out shortcutError);
             bool b = RegisterOne(HOTKEY_SCREEN_ID, cfg.screenShortcut, out screenShortcutError);
-            return a && b;
+            bool c = RegisterOne(HOTKEY_HERMES_ID, cfg.hermesShortcut, out hermesShortcutError);
+            return a && b && c;
         }
 
         /* ----------------------------- show / hide ----------------------------- */
@@ -829,8 +873,13 @@ namespace Vizor
         void PositionWindow()
         {
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int h = heightTarget > 0 ? heightTarget : Height;
             int x = wa.X + (wa.Width - Width) / 2;
             int y = wa.Y + (int)(wa.Height * 0.34);
+            if (y + h > wa.Bottom) y = wa.Bottom - h; // a tall palette (high DPI, snippets, history) must stay on screen
+            if (y < wa.Y) y = wa.Y;
+            if (x < wa.X) x = wa.X;
+            if (x + Width > wa.Right) x = Math.Max(wa.X, wa.Right - Width);
             Location = new Point(x, y);
         }
 
@@ -842,6 +891,7 @@ namespace Vizor
             hiding = false;
             Motion.Stop(fadeTween);
             fadeTween = null;
+            RefreshDestination();
             RenderHome();
             LayoutHeader();
             LayoutActive();
@@ -901,10 +951,22 @@ namespace Vizor
 
         void TogglePalette()
         {
-            if (Visible && !hiding) { HidePalette(); return; }
+            if (Visible && !hiding && !toHermes) { HidePalette(); return; }
             AttachShot(null); // the plain shortcut always means a plain question
             settingsOpen = false;
             ShowPalette();
+        }
+
+        void AskHermes()
+        {
+            if (Visible && !hiding && toHermes) { HidePalette(); return; }
+            AttachShot(null);
+            ResetSnippetAfterAsk(); // the snippet strip is hidden for Hermes, so no template may stay attached
+            settingsOpen = false;
+            toHermes = true;
+            SetCue();
+            ShowPalette();
+            header.Invalidate();
         }
 
         /* ----------------------------- tray ----------------------------- */
@@ -945,20 +1007,29 @@ namespace Vizor
             title.Enabled = false;
             trayMenu.Items.Add(title);
             ToolStripMenuItem open = new ToolStripMenuItem(Lang.T("Ask   ") + PrettyShortcut(cfg.shortcut));
-            open.Click += delegate { ShowPalette(); };
+            open.Click += delegate { AttachShot(null); ShowPalette(); };
             trayMenu.Items.Add(open);
             ToolStripMenuItem monitor = new ToolStripMenuItem(Lang.T("Ask about screen   ") + PrettyShortcut(cfg.screenShortcut));
             monitor.Click += delegate { AskAboutScreen(); };
             trayMenu.Items.Add(monitor);
+            ToolStripMenuItem once = new ToolStripMenuItem(Lang.T("Ask Hermes once   ") + PrettyShortcut(cfg.hermesShortcut));
+            once.Click += delegate { AskHermes(); };
+            trayMenu.Items.Add(once);
             ToolStripMenuItem settings = new ToolStripMenuItem(Lang.T("Settings…"));
             settings.Click += delegate { ShowPalette(); OpenSettings(); };
             trayMenu.Items.Add(settings);
             trayMenu.Items.Add(new ToolStripSeparator());
             if (desk != null)
             {
+                ToolStripMenuItem relax = new ToolStripMenuItem("Lounge");
+                relax.Click += delegate { desk.Relax(); };
+                trayMenu.Items.Add(relax);
                 AddSwitch("Show widget", desk.Shown, desk.Toggle);
                 AddSwitch("Hide widget from screen sharing", Deck.PixelForm.Hidden, desk.Veil);
                 AddSwitch("Widget sounds", Deck.Px.Sound, desk.Mute);
+                AddSwitch("Inky on the widget", desk.Pet_, desk.PetSwitch);
+                AddSwitch("Inky brings news", desk.News, desk.NewsSwitch);
+                AddSwitch("Hold cards during calls", desk.QuietCalls, desk.HushCalls);
                 trayMenu.Items.Add(new ToolStripSeparator());
             }
 
@@ -977,6 +1048,7 @@ namespace Vizor
                     mi.Click += delegate
                     {
                         cfg.model = captured.id;
+                        RefreshDestination();
                         ConfigStore.SaveConfig(cfg);
                         RebuildTrayMenu();
                         PopulateSettings();
@@ -1087,6 +1159,7 @@ namespace Vizor
         {
             btnClear.Visible = input.TextLength > 0;
             LayoutHeader();
+            if (!fillingSnippet && activeSnippetId.Length > 0) DetachSnippetOnEdit();
             if (input.TextLength == 0 && !settingsOpen)
             {
                 RenderHome();
@@ -1127,6 +1200,7 @@ namespace Vizor
                 e.Handled = true;
                 e.SuppressKeyPress = true;
                 if (settingsOpen) { CloseSettings(); return; }
+                if (snippetEditing) { CancelSnippetEditor(); return; }
                 if (answer.Active) CloseInk();
                 HidePalette();
                 return;
@@ -1173,6 +1247,7 @@ namespace Vizor
         void OpenSettings()
         {
             settingsOpen = true;
+            header.Invalidate(); // the destination bar goes away, so the header names the place again
             PopulateSettings();
             UpdatePanelVisibility();
             LayoutActive();
@@ -1184,6 +1259,7 @@ namespace Vizor
         {
             settingsOpen = false;
             UpdatePanelVisibility();
+            RefreshDestination();
             LayoutActive();
             input.Focus();
         }
@@ -1200,6 +1276,7 @@ namespace Vizor
             if (txtShortcut == null) return;
             txtShortcut.Text = cfg.shortcut;
             txtScreenShortcut.Text = cfg.screenShortcut;
+            txtHermesShortcut.Text = cfg.hermesShortcut;
             draft = cfg.Clone();
             pickProvider.SetChoices(cfg.provider, ProviderChoices());
             PopulateProvider();
@@ -1217,6 +1294,7 @@ namespace Vizor
             txtShortcut.Text = cfg.shortcut;
             if (shortcutError.Length > 0) statusLbl.Text = shortcutError;
             else if (screenShortcutError.Length > 0) statusLbl.Text = screenShortcutError;
+            else if (hermesShortcutError.Length > 0) statusLbl.Text = hermesShortcutError;
             RebuildStatusColor();
         }
 
@@ -1345,6 +1423,7 @@ namespace Vizor
             btnCloseSettings.Text = Lang.T("Close");
             lblShortcut.Text = Lang.T("Ask shortcut");
             lblScreenShortcut.Text = Lang.T("Ask about screen shortcut");
+            lblHermesShortcut.Text = Lang.T("Ask Hermes once shortcut");
             lblModel.Text = Lang.T("Answer model");
             lblScreenModel.Text = Lang.T("Screen model (must read images)");
             lblLeave.Text = Lang.T("Answers fade after");
@@ -1367,6 +1446,7 @@ namespace Vizor
             input.AccessibleName = Lang.T("Question");
             thumb.AccessibleName = Lang.T("Attached screenshot");
             SetCue();
+            SnippetApplyTexts();
         }
 
         /* Controls copied their colours when they were built: swap each for its counterpart. */
@@ -1401,22 +1481,27 @@ namespace Vizor
             if (newShortcut.Length == 0) newShortcut = cfg.shortcut;
             string newScreenShortcut = txtScreenShortcut.Text.Trim();
             if (newScreenShortcut.Length == 0) newScreenShortcut = cfg.screenShortcut;
-            if (newShortcut != cfg.shortcut || newScreenShortcut != cfg.screenShortcut)
+            string newHermesShortcut = txtHermesShortcut.Text.Trim();
+            if (newHermesShortcut.Length == 0) newHermesShortcut = cfg.hermesShortcut;
+            if (newShortcut != cfg.shortcut || newScreenShortcut != cfg.screenShortcut || newHermesShortcut != cfg.hermesShortcut)
             {
                 string prevShortcut = cfg.shortcut;
-                string prevScreen = cfg.screenShortcut;
+                string prevScreen = cfg.screenShortcut, prevHermes = cfg.hermesShortcut;
                 cfg.shortcut = newShortcut;
                 cfg.screenShortcut = newScreenShortcut;
+                cfg.hermesShortcut = newHermesShortcut;
                 if (!RegisterHotkeysFromConfig())
                 {
-                    string failure = shortcutError.Length > 0 ? shortcutError : screenShortcutError;
+                    string failure = shortcutError.Length > 0 ? shortcutError : screenShortcutError.Length > 0 ? screenShortcutError : hermesShortcutError;
                     cfg.shortcut = prevShortcut;
                     cfg.screenShortcut = prevScreen;
+                    cfg.hermesShortcut = prevHermes;
                     RegisterHotkeysFromConfig();
                     statusLbl.Text = failure;
                     statusLbl.ForeColor = Theme.TextCol;
                     txtShortcut.Text = prevShortcut;
                     txtScreenShortcut.Text = prevScreen;
+                    txtHermesShortcut.Text = prevHermes;
                     return;
                 }
             }
@@ -1439,6 +1524,7 @@ namespace Vizor
             ConfigStore.SaveConfig(cfg);
             if (loginChanged) SetAutoStart(cfg.startAtLogin);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
+            RefreshDestination(); // provider/model may have moved: the header and the bar must both follow
             LayoutHeader();
             RebuildTrayMenu();
             PopulateSettings();
@@ -1454,6 +1540,7 @@ namespace Vizor
             else if (cfg.others.ContainsKey(draft.provider)) cfg.others[draft.provider].apiKey = "";
             ConfigStore.SaveConfig(cfg);
             ConfigStore.ResolveApiKey(cfg, out apiKey, out apiKeySource);
+            RefreshDestination();
             txtApiKey.Text = "";
             ShowKeySource();
             statusLbl.Text = Lang.T("Saved API key removed");
@@ -1513,10 +1600,13 @@ namespace Vizor
                     {
                         BeginInvoke((MethodInvoker)delegate
                         {
+                            if (IsDisposed) return;
                             ConfigStore.SaveModelCache(from, t.Result);
                             if (cfg.provider != from) return;
                             models = t.Result;
                             RebuildTrayMenu();
+                            RefreshDestination(); // image support / pricing in the bar can change once the catalog loads
+                            LayoutActive();
                         });
                     }
                     catch { }

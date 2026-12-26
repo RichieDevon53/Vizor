@@ -24,6 +24,7 @@ namespace Vizor
             ApplyLook();
             if (st == "point" || st.StartsWith("answer") || st.StartsWith("live")) { DemoInk(st); return; }
             if (st == "screen") using (Bitmap b = Backdrop(1920, 1080)) AttachShot(ScreenShot.From(new Bitmap(b)));
+            if (st == "hermes") { toHermes = true; SetCue(); }
             if (st == "lens") lensPinned = new Point(Theme.P(560), Theme.P(150));
             ShowPalette();
             if (st.StartsWith("settings")) OpenSettings();

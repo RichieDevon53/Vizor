@@ -12,18 +12,33 @@ namespace Vizor.Deck
     {
         public string Id, Sid, Kind, Title = "", Text = "", Why = "", Error = "";
         public long Gen;
-        public bool Multi, Sending;
+        public bool Multi, Sending, Urgent;   // Urgent: Hermes gives up on it soon, so it never waits
         public int Timeout; public DateTime Seen = DateTime.Now;   // seconds Hermes waits, 0 = not told
         public List<string> Choices = new List<string>();
     }
 
     class Step { public string Text = ""; public bool Done, Now; }
 
+    // A subagent of a session, from the subagent.* events.
+    class Moon
+    {
+        public string Id = "", Tool = ""; public bool Done; public DateTime At = DateTime.Now;
+        public bool Over { get { return Done || (DateTime.Now - At).TotalMinutes > 20; } }   // its end can be missed while the gateway is away
+        public static string Key(object p) { string id = J.Str(p, "subagent_id"); return id != "" ? id : J.Str(p, "delegation_id") + "#" + J.Str(p, "task_index"); }
+    }
+
     class Sess
     {
+        public readonly List<Moon> Moons = new List<Moon>();
         public string Head = "";            // card heading, when it is not a session reply
+        public string Art = "", Offer = ""; public Action Take;   // a picture above the text and one button, only on such cards
         public string Id, Title = "", Status = "idle", Cwd = "", LastReply = "", Activity = "", Outcome = "";
         public double LastActive;
+        public string Source = "", Repo = "", Hint = "";   // where it was opened, its git root, and the task it was started with
+        public bool Expect, Seen;           // a turn was just asked for and not seen yet; a whole turn was seen
+        public readonly Facts Did = new Facts();
+        // Only the labels Hermes really uses are translated.
+        public string From { get { return Source == "" ? "" : Source == "whatsapp" ? "WA" : Source == "local" || Source == "tui" || Source == "cli" || Source == "gui" || Source == "desktop" ? "PC" : Source.ToUpperInvariant(); } }
         public DateTime Since = DateTime.Now;
         public string Draft = "", SentText = "", SentId = "";   // a reply that was typed but not sent, and the last one tried
         public long Gen;                    // the turn on show; a stop is only meant for this one
@@ -33,7 +48,7 @@ namespace Vizor.Deck
         public DateTime AskedAt = DateTime.MinValue; public double Paused;   // seconds this turn waited for a person
         public double Worked { get { return (DateTime.Now - Since).TotalSeconds - Paused - (Status == "waiting" ? (DateTime.Now - AskedAt).TotalSeconds : 0); } }
         public readonly List<double[]> Marks = new List<double[]>();       // see Pace
-        public void Begin() { Steps.Clear(); Marks.Clear(); Tools.Clear(); Paused = 0; Took = 0; Nudged = false; Since = HeardAt = AskedAt = DateTime.Now; }
+        public void Begin() { Steps.Clear(); Did.Clear(); Seen = false; Marks.Clear(); Tools.Clear(); Paused = 0; Took = 0; Nudged = false; Since = HeardAt = AskedAt = DateTime.Now; }
         public double Took;                 // seconds the last turn ran, 0 = not seen from here
         public List<Step> Steps = new List<Step>();   // the agent's own to-do list, only when it was written this turn
         public int Done { get { return Steps.Count(x => x.Done); } }
@@ -83,6 +98,18 @@ namespace Vizor.Deck
         public readonly Pace Pace = new Pace();
         public Action<Prompt> Opened = delegate { };
         public Action<Prompt> Settled = delegate { };
+        public Action<Sess> Left = delegate { };
+        public Action<Sess, string, object> Raw = delegate { };   // every event as it came, for ORBIT
+        // Subagents in the background talk while their session is idle. A turn that just began is left for the next poll.
+        public static bool Begun(object result) { List<string> k = J.List(J.Get(result, "events")).Select(e => J.Str(e, "type")).ToList(); return k.LastIndexOf("message.start") > k.LastIndexOf("message.complete"); }
+
+        // A session this app just made: it is watched even if its turn is over before the next poll.
+        public void Await(string id, string folder, string text)
+        {
+            Sess s; if (!All.TryGetValue(id, out s)) All[id] = s = new Sess { Id = id };
+            s.Begin(); s.Outcome = ""; s.Unseen = false; s.Cwd = folder; s.Hint = text.Replace("\r", "").Split('\n')[0]; s.Expect = true; s.LastActive = Unix(DateTime.UtcNow);
+        }
+        public Sess Clash(Sess s) { return All.Values.FirstOrDefault(o => Folders.Clash(s, o)); }
 
         // Rows of session.active_list. Returns the sessions whose event log should be read now.
         public List<Sess> Rows(List<object> rows)
@@ -95,7 +122,7 @@ namespace Vizor.Deck
                 live.Add(id);
                 Sess s; bool fresh = !All.TryGetValue(id, out s);
                 if (fresh) { s = new Sess(); s.Id = id; All[id] = s; }
-                s.Title = J.Str(row, "title");
+                s.Title = J.Str(row, "title"); s.Source = J.Str(row, "source");
                 if (s.LastActive == 0) s.LastActive = J.Dbl(row, "started_at");
                 string before = s.Status, now = J.Str(row, "status"); if (now == "") now = "idle";
                 bool wasActive = s.Active;
@@ -108,12 +135,14 @@ namespace Vizor.Deck
                     if (!wasActive) { s.Begin(); s.Unseen = false; s.Outcome = ""; s.Activity = "thinking"; s.Act = "think"; s.Tool = ""; }
                     s.Status = now;
                 }
-                if (s.Active || wasActive) read.Add(s);
+                if (s.Active) s.Expect = false;
+                if (s.Active || wasActive || s.Expect) read.Add(s);
             }
-            foreach (string gone in All.Keys.Where(k => !live.Contains(k)).ToList())
+            foreach (string gone in All.Keys.Where(k => !live.Contains(k) && !(All[k].Expect && (DateTime.Now - All[k].Since).TotalSeconds < 120)).ToList())
             {
+                Sess out_ = All[gone];
                 foreach (Prompt p in All[gone].Prompts.ToList()) Close(All[gone], p);
-                All.Remove(gone);
+                All.Remove(gone); Left(out_);
             }
             return read;
         }
@@ -134,13 +163,13 @@ namespace Vizor.Deck
                 string id = J.Str(q, "id"); if (id == "") id = J.Str(q, "request_id"); if (id == "") continue;
                 open.Add(id);
                 string m = J.Str(q, "method");
-                Prompt p = new Prompt(); p.Id = id; p.Kind = "other";
+                Prompt p = new Prompt(); p.Id = id; p.Kind = "other"; p.Urgent = m != "clarify";
                 p.Text = m == "clarify" ? "Hermes has a question for you." : m == "sudo" ? "Hermes needs a sudo password."
                        : "Hermes needs your input (" + (m == "" ? "prompt" : m) + ").";
                 Open(s, p);
             }
             foreach (Prompt p in s.Prompts.Where(x => x.Kind == "other" && !open.Contains(x.Id)).ToList()) Close(s, p);
-            return !J.Yes(result, "snapshot_required");
+            bool whole = !J.Yes(result, "snapshot_required"); if (!whole && s.Status != "waiting") foreach (Prompt p in s.Prompts.ToList()) Close(s, p); return whole;
         }
 
         // Cancelled items and headings over subtasks are not work of their own.
@@ -165,6 +194,13 @@ namespace Vizor.Deck
 
         void Event(Sess s, string type, object p)
         {
+            Raw(s, type, p);
+            if (type.StartsWith("subagent."))
+            {
+                string key = Moon.Key(p); Moon m = s.Moons.FirstOrDefault(x => x.Id == key); s.Moons.RemoveAll(x => x.Over && x != m);
+                if (m == null && type != "subagent.complete") s.Moons.Add(m = new Moon { Id = key }); if (m == null) return;
+                m.At = DateTime.Now; if (J.Str(p, "tool_name") != "") m.Tool = J.Str(p, "tool_name"); if (type == "subagent.complete") m.Done = true; return;
+            }
             if (type == "todo.updated")
             {
                 s.Steps = Plan(J.Get(p, "todos")); double[] m = s.Marks.LastOrDefault();
@@ -172,7 +208,8 @@ namespace Vizor.Deck
                 return;
             }
             if (type == "message.start") s.Begin();
-            if (type == "tool.start") s.Tools.Add(J.Str(p, "tool_id")); else if (type == "tool.complete") s.Tools.Remove(J.Str(p, "tool_id")); else if (type == "message.complete") s.Tools.Clear();
+            if (type == "tool.complete") try { s.Did.Note(p); } catch (Exception e) { Log.Write("facts: " + e.GetType().Name); }
+            if (type == "tool.start") { s.Tools.Add(J.Str(p, "tool_id")); s.Did.Trace.Call(Sort(J.Str(p, "name")), p); } else if (type == "tool.complete") s.Tools.Remove(J.Str(p, "tool_id")); else if (type == "message.complete") s.Tools.Clear();
             if (type == "tool.start") { s.Activity = s.ToolText = Describe(J.Str(p, "name"), J.Str(p, "context")); s.Act = s.Tool = Sort(J.Str(p, "name")); s.ToolAt = DateTime.Now; }
             else if (type == "tool.complete" || type == "reasoning.delta" || type == "message.start") { s.Activity = "thinking"; s.Act = "think"; }
             else if (type == "message.delta") { s.Activity = "writing the reply"; s.Act = "write"; }
@@ -216,6 +253,8 @@ namespace Vizor.Deck
             foreach (Sess s in read)
             {
                 if (s.Active) { if (s.Quiet > 0 && !s.Nudged) { s.Nudged = true; Silent(s); } continue; }
+                if (s.Expect) { if (s.Outcome == "") continue; s.Expect = false; s.Took = (DateTime.Now - s.Since).TotalSeconds; }
+                s.Seen = true;
                 Pace.Learn(s);
                 foreach (Prompt p in s.Prompts.ToList()) Close(s, p);
                 s.LastActive = Unix(DateTime.UtcNow);
@@ -234,7 +273,7 @@ namespace Vizor.Deck
         public static double Unix(DateTime utc) { return (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
         public static bool Failed(Sess s) { return s.Outcome == "failed" || s.Outcome == "error"; }
         public static bool Stopped(Sess s) { return s.Outcome == "interrupted" || s.Outcome == "cancelled"; }
-        public static string Name(Sess s) { return s.Title.Trim() == "" ? "New session" : s.Title.Trim(); }
+        public static string Name(Sess s) { return s.Title.Trim() != "" ? s.Title.Trim() : s.Hint != "" ? s.Hint : "New session"; }
 
         public static readonly string[] Acts = { "think", "write", "terminal", "read", "edit", "search", "web", "delegate", "other" };
         public static string Sort(string tool)

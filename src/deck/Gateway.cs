@@ -14,7 +14,7 @@ namespace Vizor.Deck
     // Local client of the Hermes gateway (`hermes gateway attach`, protocol hermes-gateway-v1).
     // Reads never attach to a session. Answering attaches for one call, then detaches.
     // Every Tracker access happens on the UI thread (the captured SynchronizationContext).
-    class Gateway
+    partial class Gateway
     {
         public readonly Tracker T = new Tracker();
         public Action Changed = delegate { };
@@ -67,7 +67,7 @@ namespace Vizor.Deck
                 {
                     if (!Alive()) throw new InvalidOperationException("gateway is not running");
                     await Connect();
-                    State = "online"; was = true; wait = 3; Log.Write("online");
+                    State = "online"; was = true; wait = 3; Log.Write("online"); Sweep();
                     while (ws.State == WebSocketState.Open) { await Poll(); Changed(); await Task.Delay(1200); }
                 }
                 catch (Exception e) { Log.Write("connection: " + e.GetType().Name + " " + e.Message); }
@@ -172,6 +172,7 @@ namespace Vizor.Deck
                         object head = await Call("session.events.since", P("session_id", s.Id));
                         s.Epoch = J.Str(head, "replay_epoch"); s.Cursor = Math.Max(0, J.Num(head, "last_sequence") - 400);
                     }
+                    if (first && s.Active) s.Did.Partial = true;   // a message.start in the replay takes this back
                     bool ok = T.Events(s, await Call("session.events.since", P("session_id", s.Id, "replay_epoch", s.Epoch, "last_sequence", s.Cursor)));
                     if (first && s.Active) await Began(s);
                     if (s.Status != "waiting") asked.Remove(s.Id);
@@ -179,6 +180,9 @@ namespace Vizor.Deck
                 }
                 catch (Refused e) { Log.Write("events refused: " + e.Message); }
             }
+            foreach (Sess s in T.All.Values.Where(x => !x.Active && x.Epoch != null && !read.Contains(x) && x.Moons.Any(m => !m.Over)).ToList())
+                try { object e = await Call("session.events.since", P("session_id", s.Id, "replay_epoch", s.Epoch, "last_sequence", s.Cursor)); if (!Tracker.Begun(e)) { T.Events(s, e); if (J.List(J.Get(e, "events")).Any(x => J.Str(x, "type") == "message.complete")) read.Add(s); } }   // a whole turn between two polls still gets its card
+                catch (Refused e) { Log.Write("moons refused: " + e.Message); }
             if (T.All.Count != known || read.Any(s => !s.Active) || (DateTime.Now - detailsAt).TotalSeconds > 15) await Details();
             T.EndOfPoll(read);
         }
@@ -189,7 +193,7 @@ namespace Vizor.Deck
             foreach (object row in J.List(J.Get(await Call("session.list", P("scope", "live", "picker", true)), "sessions")))
             {
                 Sess s; if (!T.All.TryGetValue(J.Str(row, "id"), out s)) continue;
-                s.Cwd = J.Str(row, "cwd");
+                if (J.Str(row, "cwd") != "") s.Cwd = J.Str(row, "cwd"); s.Repo = J.Str(row, "workspace");   // the folder it started in
                 if (s.LastReply == "") s.LastReply = J.Str(row, "last_reply");
                 double at = J.Dbl(row, "last_active_at"); if (at > 0) s.LastActive = at;
             }
@@ -231,6 +235,30 @@ namespace Vizor.Deck
         public async Task<string> Tell(Sess s, string text, string id)
         {
             return await Act(s, "reply", snap => Call("prompt.submit", P("session_id", s.Id, "submission_id", id, "text", text)));
+        }
+        // A new session with its first task. The same id again finds the same session and the same task.
+        public async Task<string> Begin(string text, string folder, string id, Action<string> made)
+        {
+            if (!Directory.Exists(folder)) return "That folder does not exist.";
+            await visit.WaitAsync();
+            try
+            {
+                object snap = await Call("session.create", P("request_id", id, "source", "cli", "cwd", folder, "cwd_explicit", true)); string sid = J.Str(snap, "session_id");
+                Exception bad = null; T.Await(sid, folder, text); made(sid);
+                try { await Call("prompt.submit", P("session_id", sid, "submission_id", id + "-1", "text", text)); } catch (Exception e) { bad = e; T.All[sid].Expect = false; }
+                await Detach(sid, snap);
+                if (bad != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(bad).Throw();
+                Log.Write("session started"); Changed(); return "";
+            }
+            catch (Exception e) { Log.Write("start failed: " + e.Message); return e is Refused ? "Hermes refused it: " + e.Message : "Not confirmed, try again."; }
+            finally { visit.Release(); }
+        }
+        // Folders of earlier sessions, newest first.
+        public async Task<List<string>> Recent()
+        {
+            List<string> l = T.All.Values.OrderByDescending(s => s.LastActive).Select(s => s.Cwd).ToList();
+            try { l.AddRange(J.List(J.Get(await Call("session.list", P("scope", "stored", "limit", 200, "picker", true)), "sessions")).Select(r => J.Str(r, "cwd"))); } catch (Exception e) { Log.Write("folders: " + e.Message); }
+            return l.Select(Folders.Clean).Where(f => !Folders.Common(f)).Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).Take(12).ToList();
         }
         // Stops the turn that is running now; what is queued stays queued until the next instruction.
         public async Task<string> Stop(Sess s)

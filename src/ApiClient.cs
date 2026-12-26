@@ -29,7 +29,8 @@ namespace Vizor
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
             ServicePointManager.DefaultConnectionLimit = 8;
-            Http = new HttpClient();
+            // A redirect would re-send the question to an address the destination bar never named.
+            Http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             Http.Timeout = TimeSpan.FromSeconds(180);
         }
 

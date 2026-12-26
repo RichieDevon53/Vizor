@@ -13,6 +13,25 @@ namespace Vizor.Deck
     {
         public string Id = "", Title = "", Start = "", End = ""; public bool Private; public int Missing;
         public List<string> Points = new List<string>(), Decisions = new List<string>(), Actions = new List<string>();
+        public List<ActionAnchor> AnchoredActions = new List<ActionAnchor>();
+    }
+    // One MoM action, with its source meeting and real clock anchor when known. Never invents a time or path.
+    class ActionAnchor
+    {
+        public string Task = "", Owner = "", Due = "", MeetingId = "", MeetingTitle = "", Day = "", Timestamp = "", SourcePath = "", SourceReason = "";
+        public string MeetingStart = "", MeetingEnd = "";   // when the meeting was. The recorder gives an action no time of its own, so Timestamp is usually empty.
+        public bool OwnerCertain, SourceAvailable, Private;
+        public string DisplayOwner { get { return OwnerCertain ? Owner : "Unassigned"; } }
+        public string SourceChip
+        {
+            get
+            {
+                string chip = Private ? "Private meeting" : MeetingTitle != "" ? MeetingTitle : (MeetingId != "" ? MeetingId : "Meeting");
+                if (Timestamp != "") chip += " · " + Timestamp;
+                if (!SourceAvailable) chip += " (source unavailable)";
+                return chip;
+            }
+        }
     }
     // State: ok | run | idle | fail. Do is the one thing a click can fix.
     class Job { public string Name = "", Line = "", Right = "", State = "idle", Act = ""; public Action Do; }
@@ -24,6 +43,7 @@ namespace Vizor.Deck
     {
         public string Root = "", Python = "", Store = "";   // engine, its interpreter, and where recordings live
         string Data { get { return Path.Combine(Store == "" ? Root : Store, "data"); } }
+        public string Folder { get { return Store == "" ? Root : Store; } }
         public bool Demo;
         public bool Known { get { return Demo || Root != "" && File.Exists(Path.Combine(Root, "app.py")); } }
         public string State = "off";             // off | starting | recording | paused | finishing | unsaved
@@ -157,7 +177,7 @@ namespace Vizor.Deck
         {
             Apply(status, digest, spend, Alive((int)J.Num(status, "pid"))); if (!Live) List(devices);
             Build(cron, procs);
-            string now = State + Waiting + Problem + string.Join("|", Jobs.Select(j => j.Name + j.Line + j.Right + j.State)) + string.Join("|", Today.Select(b => b.Text)) + string.Join("|", Moms.Select(m => m.Id + m.Title + m.Points.Count)) + string.Join("|", Pending) + string.Join("|", Tasks.All.Select(t => t.Text + t.Done)) + Spend;
+            string now = State + Waiting + Problem + string.Join("|", Jobs.Select(j => j.Name + j.Line + j.Right + j.State)) + string.Join("|", Today.Select(b => b.Text)) + string.Join("|", Moms.Select(m => m.Id + m.Title + m.Points.Count + m.Private + string.Join("|", m.AnchoredActions.Select(a => a.Task + a.Owner + a.SourceAvailable)))) + string.Join("|", Pending) + string.Join("|", Tasks.All.Select(t => t.Text + t.Done)) + Spend;
             if (now != sign) { sign = now; Changed(); }
         }
 
@@ -173,6 +193,114 @@ namespace Vizor.Deck
 
         static string Task_(object a, bool owner) { return J.Str(a, "task") + (!owner || J.Str(a, "owner") == "" ? "" : ", " + J.Str(a, "owner")) + (J.Str(a, "due") == "" ? "" : ", " + J.Str(a, "due")); }
         static List<string> Texts(object o, string key) { return J.List(J.Get(o, key)).Select(x => Convert.ToString(x)).ToList(); }
+
+        // --- V034: MoM source anchors. Pure reads and checks; never starts Iris or records anything. ---
+        public static bool IsCertainOwner(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            if (s == "" || s.EndsWith("?")) return false;
+            string low = s.ToLowerInvariant();
+            if (low.Contains("belum jelas") || low.Contains("tidak jelas") || low.Contains("tidak disebut") || low.Contains("tidak diketahui") || System.Text.RegularExpressions.Regex.IsMatch(low, @"^(speaker|remote|pembicara)[ _]?\d*$")) return false;   // the recorder's own words for "nobody known"
+            string[] unknown = new string[] { "?", "-", "tbd", "unknown", "unassigned", "n/a", "na", "none", "someone", "anyone", "unclear", "pending" };
+            for (int i = 0; i < unknown.Length; i++) if (low == unknown[i]) return false;
+            return true;
+        }
+
+        static string NormalizeClock(string s)
+        {
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d{1,2}):(\d{2})(?::(\d{2}))?$");
+            if (!m.Success) return "";
+            int h = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            int mi = int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            int sec = -1;
+            if (m.Groups[3].Success) sec = int.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (h > 23 || mi > 59 || sec > 59) return "";
+            string r = h.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ":" + mi.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            if (sec >= 0) r += ":" + sec.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            return r;
+        }
+
+        public static string NormalizeTimestamp(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            if (s == "") return "";
+            int t = s.IndexOf('T');
+            if (t > 0)
+            {
+                DateTime d;
+                if (!DateTime.TryParseExact(s.Substring(0, t), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d)) return "";
+                System.Text.RegularExpressions.Match im = System.Text.RegularExpressions.Regex.Match(s.Substring(t + 1), @"^(\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2}|[+-]\d{2})?$");
+                return im.Success ? NormalizeClock(im.Groups[1].Value) : "";
+            }
+            return NormalizeClock(s);
+        }
+
+        // What a click may hand to Windows: a text file on this computer. Never a program, a page, or a network path (asking for one already sends the sign-in).
+        static readonly string[] Readable = { ".md", ".markdown", ".txt", ".json", ".srt", ".vtt" };
+        public static bool IsSafeLocalSource(string path)
+        {
+            string s = (path ?? "").Trim();
+            if (s == "") return false;
+            for (int i = 0; i < s.Length; i++) if (char.IsControl(s[i])) return false;
+            System.Text.RegularExpressions.Match scheme = System.Text.RegularExpressions.Regex.Match(s, @"^([A-Za-z][A-Za-z0-9+.\-]*):");
+            if (scheme.Success)
+            {
+                string name = scheme.Groups[1].Value;
+                bool drive = name.Length == 1 && s.Length > 2 && (s[2] == '\\' || s[2] == '/');
+                if (!drive) return false;
+            }
+            if (s.IndexOf(':', scheme.Success ? 2 : 0) >= 0 || s.IndexOfAny(new char[] { '"', '<', '>', '|', '*', '?' }) >= 0) return false;   // a hidden stream, or no file name at all
+            if (s.Length > 1 && (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\')) return false;   // \\server, \\?\ and \\.\
+            if (!Readable.Contains(Path.GetExtension(s).ToLowerInvariant())) return false;
+            string[] parts = s.Split(new char[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++) if (parts[i] == "..") return false;
+            return true;
+        }
+
+        public static ActionAnchor ParseActionAnchor(object actionObj, string day, Meeting meeting, string defaultSourceFile, Func<string, bool> fileExists)
+        {
+            ActionAnchor a = new ActionAnchor();
+            a.Task = J.Str(actionObj, "task").Trim();
+            string rawOwner = J.Str(actionObj, "owner").Trim();
+            a.Due = J.Str(actionObj, "due").Trim();
+            a.OwnerCertain = IsCertainOwner(rawOwner);
+            a.Owner = a.OwnerCertain ? rawOwner : "";
+            a.MeetingId = meeting == null ? "" : meeting.Id;
+            a.MeetingTitle = meeting == null ? "" : meeting.Title;
+            if (meeting != null) { a.MeetingStart = meeting.Start; a.MeetingEnd = meeting.End; a.Private = meeting.Private; }
+            a.Day = (day ?? "").Trim();
+            string[] timeKeys = new string[] { "timestamp", "time", "at" };
+            for (int i = 0; i < timeKeys.Length && a.Timestamp == ""; i++) a.Timestamp = NormalizeTimestamp(J.Str(actionObj, timeKeys[i]));
+            string src = J.Str(actionObj, "source").Trim();
+            if (src == "") src = J.Str(actionObj, "transcript").Trim();
+            if (src == "") src = J.Str(actionObj, "file").Trim();
+            if (src == "") src = (defaultSourceFile ?? "").Trim();
+            if (src == "")
+            {
+                a.SourcePath = ""; a.SourceAvailable = false; a.SourceReason = "No source recorded";
+            }
+            else if (!IsSafeLocalSource(src))
+            {
+                a.SourcePath = ""; a.SourceAvailable = false; a.SourceReason = "Unsafe source path rejected";
+            }
+            else
+            {
+                bool exists = fileExists != null ? fileExists(src) : File.Exists(src);
+                if (!exists) { a.SourcePath = src; a.SourceAvailable = false; a.SourceReason = "Source file unavailable"; }
+                else { a.SourcePath = src; a.SourceAvailable = true; a.SourceReason = a.Timestamp == "" ? "Timestamp unavailable" : ""; }
+            }
+            return a;
+        }
+
+        public static string ResolveSourceTarget(ActionAnchor anchor, Func<string, bool> fileExists)
+        {
+            if (anchor == null) return "";
+            string src = anchor.SourcePath;
+            if (!IsSafeLocalSource(src)) return "";
+            bool exists = fileExists != null ? fileExists(src) : File.Exists(src);
+            if (!exists) return "";
+            return src + (anchor.Timestamp != "" ? "#" + anchor.Timestamp : "");
+        }
 
         public void Apply(object st, object dg, object sp, bool alive)
         {
@@ -191,19 +319,24 @@ namespace Vizor.Deck
             Failed = J.List(J.Get(dg, "failed")).Count; Last = J.Str(dg, "last"); Cost = J.Dbl(dg, "cost");
             MomFile = J.Str(dg, "file"); PrivateFile = J.Str(dg, "private_file"); Pending = Texts(dg, "pending"); Errors = Texts(dg, "errors").Distinct().ToList();
             Today = J.List(J.Get(dg, "activities")).Select(a => new Bullet { Start = J.Str(a, "start"), Text = J.Str(a, "text") }).Reverse().ToList();
-            Moms = J.List(J.Get(dg, "meetings")).Select(m => new Meeting
+            string day = J.Str(dg, "day");
+            Moms = J.List(J.Get(dg, "meetings")).Select(m =>
             {
-                Id = J.Str(m, "id"), Title = J.Str(m, "title"), Start = J.Str(m, "start"), End = J.Str(m, "end"), Private = J.Yes(m, "private"), Missing = (int)J.Num(m, "missing"),
-                Points = Texts(m, "points"), Decisions = Texts(m, "decisions"),
-                Actions = J.List(J.Get(m, "actions")).Select(a => Task_(a, true)).ToList()
+                Meeting of = new Meeting
+                {
+                    Id = J.Str(m, "id"), Title = J.Str(m, "title"), Start = J.Str(m, "start"), End = J.Str(m, "end"), Private = J.Yes(m, "private"), Missing = (int)J.Num(m, "missing"),
+                    Points = Texts(m, "points"), Decisions = Texts(m, "decisions"),
+                    Actions = J.List(J.Get(m, "actions")).Select(a => Task_(a, true)).ToList()
+                };
+                of.AnchoredActions = J.List(J.Get(m, "actions")).Select(a => ParseActionAnchor(a, day, of, of.Private ? PrivateFile : MomFile, File.Exists)).ToList();
+                return of;
             }).Reverse().ToList();
             foreach (object m in J.List(J.Get(dg, "meetings")))
             {
                 Meeting of = Moms.First(x => x.Id == J.Str(m, "id"));
-                Tasks.Sync(J.Str(dg, "day"), of, J.List(J.Get(m, "actions")).Where(a => Tasks.Mine(J.Str(a, "owner"))).Select(a => Task_(a, false)).ToList());
+                Tasks.Sync(day, of, J.List(J.Get(m, "actions")).Where(a => Tasks.Mine(J.Str(a, "owner"))).Select(a => Task_(a, false)).ToList());
             }
             // Only a meeting that turns up while we watch is news.
-            string day = J.Str(dg, "day");
             foreach (Meeting m in Moms) if (seen.Add(day + m.Id) && seenDay == day) NewMom(m);
             if (dg != null) seenDay = day;
 

@@ -32,8 +32,23 @@ Space Grotesk for prose and controls, IBM Plex Mono for labels, numbers, models,
 - **Recent:** a fisheye list of fixed height. The row under the mouse takes the spare room and shows how its answer began.
 - **Answer:** starts as a 300 px status card and opens into a 520 px panel. The top edge runs down until it leaves by itself.
 - **Target lock:** brackets around the thing on screen, a line, and a tag with its name and the model's confidence. Always drawn with a dark rim, because the accent disappears on white windows. It never covers its target and lets clicks through.
-- **Widget:** 348 px wide. Header, recorder strip, five tabs, body, footer. Every tab has the same height, so tabs never move under the cursor. Red marks only what failed, went silent, or needs a person.
-- **Reply box:** the only part of the widget that takes the keyboard, and only after a click on Reply.
+- **Widget:** 420 px wide, the same as its cards and the reply box. Header, recorder strip, five tabs, body, footer. Every tab has the same height, so tabs never move under the cursor. Red marks only what failed, went silent, clashes, or needs a person.
+- **Session row:** name, what it does now, then where it was opened and its folder. The row under the mouse shows the whole path.
+- **Facts:** up to three lines on a finished card, each from a tool result. A result that cannot be read is called unclear.
+- **Network bars:** one bar per check. A lost one is full height and red.
+- **Reply and task box:** the only part of the widget that takes the keyboard, and only after a click on Reply or New task.
+- **Lounge:** opens at 760 x 570 px and can be resized and snapped. Orbit and TV use the whole window; the other pages grow as one piece, centred on the dot grid. One page per tab, a taskbar window that takes the keyboard. A page stops everything it runs when it is left.
+- **Orbit:** planets are sessions, ships are subagents, shots are tool calls. Without events only the slow drift remains.
+- **Lesson:** never a hint before the move. A mistake gets a quiet card, the best move gets the target lock.
+- **Dive:** one continuous camera from the planet to its city. Everything standing there is something the session did; what is not known is said in words. The sky is the status. Choices work during the flight, and no key answers.
+- **City:** height is the number of edits and shape is the kind of file. Vehicles are tool calls: at most 24 are drawn, all are counted. Text inside a building is flat and full size. Times that are not known are never shown. A question from Hermes always stays on top.
+- **Bridge:** one camera through the diaphragm of the core. Who waits stands in front and in red; the question is the only large panel. Quota is a thin line per limit in the head of the room, thicker and in the warning colour only when it runs out. Rockets are queued tasks, the window is the network. No key answers, and each new question is held for 600 ms.
+- **All games:** the real boards seen through a window, never a second drawing of them. The AI has its own boards. Its pauses are random around what the position asks for; one game that fails stops alone.
+- **Draw:** the page belongs to the drawing: tools stay at the edges, and only what is chosen is lit. Inky's lines are in the accent colour, one after another as from a pen. DONE, RUNNING and WAITING on a box come from the real queue.
+- **Character pictures:** small ASCII animations for five real moments only: no sessions, a used-up limit, a dead server, no connection, a finished queue. They take the palette's colours, never carry invented words, and the hourglass runs with the real time left.
+- **Small TV:** a 26 px strip and the picture, always 16:9, lined up with the widget's margin near a screen edge.
+- **News:** a paper in his hand is the only sign, never a card or a sound. Headlines open after a click, one at a time, and nothing is fetched during focus or a call.
+- **Pet:** a 3D voxel aquarium seen from above, 880 x 880 x 172 voxels, of which only the visible ones are kept. One art pixel is one voxel, for Inky Visor and the room. Eight lamps in the ring are lit for the sessions at work, and the light follows the clock. He walks to the console to type or write, the dome to read or search, the landing pad to hand work over, and stays in the middle otherwise. The panel on the right lists sessions and earned armour; clicking an arm or row picks one. The same figure sits on the widget, seen from the front.
 - **Meter:** thin bars lit up to a real value.
 - **Step bar:** one segment per item on the agent's to-do list. Finished ones are lit, the running one breathes. It is hidden when there is no list.
 

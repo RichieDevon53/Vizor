@@ -19,8 +19,10 @@ namespace Vizor
                 for (int i = 0; i < args.Length; i++)
                 {
                     string a = args[i];
+                    if (a == "--selftest" || a == "--deck" || a == "--lounge") ConfigStore.DataDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vizor-selftest");
                     if (a == "--selftest") return SelfTest.Run();
                     if (a == "--deck" && i + 1 < args.Length) { Deck.Demo.Shot(args[i + 1], i + 2 < args.Length ? args[i + 2] : ""); return 0; }
+                    if (a == "--lounge" && i + 4 < args.Length) { Deck.Lounge.Shot(args[i + 1], args[i + 2], args[i + 3], args[i + 4]); return 0; }
                     if (a == "--show") showOnStart = true;
                     if (a == "--demo" && i + 1 < args.Length) PaletteForm.DemoState = args[++i];
                     if (a == "--shot" && i + 1 < args.Length) PaletteForm.DemoShot = args[++i];
@@ -48,6 +50,9 @@ namespace Vizor
             using (Mutex mutex = new Mutex(true, "Vizor_SingleInstance_v1", out created))
             {
                 if (!created) { PaletteForm.RevealRunning(); return 0; }
+                // Without this an error in a timer opens a dialog that takes the keyboard. Names of methods only, and each error once in a row.
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); string last = "";
+                Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { string s = e.Exception.GetType().Name + " " + (e.Exception.StackTrace ?? "").Split('\n')[0].Trim(); if (s != last) Deck.Log.Write("error: " + (last = s)); };
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 PaletteForm form = new PaletteForm();
