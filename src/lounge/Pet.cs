@@ -155,7 +155,7 @@ namespace Vizor.Deck
         void Paint(Tank w)
         {
             Stage q = stage; int W = q.W, H = q.H; double z = zoom / made; int gs = made > 1 ? 1 : 2; q.View(W / 2, H * 0.56, turn, px, py, z); if (world.Length != q.K) { world = new ushort[q.K]; depth = new float[q.K]; glow = new byte[(W / 2 + 1) * (H / 2 + 1)]; soft = new int[glow.Length]; tmp = new int[glow.Length]; lit = new int[q.K]; shade_ = ""; }
-            int on = L.Arm.Count(s => s != null); double hour = DateTime.Now.TimeOfDay.TotalHours; day = 0.62 + 0.38 * Math.Max(0, Math.Cos((hour - 13) / 24 * 2 * Math.PI)); q.Dim = day;
+            int on = L.Arm.Count(s => s != null); double hour = DateTime.Now.TimeOfDay.TotalHours; day = Math.Round(0.62 + 0.38 * Math.Max(0, Math.Cos((hour - 13) / 24 * 2 * Math.PI)), 2); q.Dim = day;
             string key = turn.ToString("R") + "|" + zoom.ToString("R") + "|" + px.ToString("R") + "|" + py.ToString("R") + "|" + W + "x" + H; still = key == shot; if (!still) { w.Shoot(world, depth, W, H, q.CX, q.CY, turn, px, py, z); shot = key; }
             frame++; Buffer.BlockCopy(depth, 0, q.Near, 0, q.K * 4); Array.Clear(q.Tag, 0, q.K); q.Unshade(); Lamps(q, on); Living(q); body.Paint(q, L); guests.Paint(q, L, ix, iy, iz, body.Size); Light(q, on, gs);
         }
