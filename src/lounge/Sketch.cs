@@ -14,12 +14,12 @@ using System.Windows.Forms;
 namespace Vizor.Deck
 {
     // The DRAW page: a canvas without edges. Nothing leaves the computer before one of the buttons at the bottom right is pressed.
-    class Sketch : Mode
+    partial class Sketch : Mode
     {
         public override string Name { get { return "DRAW"; } }
         public override Space Fill { get { return Space.Whole; } }
-        public override bool Live { get { return act != "" || pending.Count > 0 || busy != "" || fly || clock - fresh < 0.8; } }
-        public override int FrameMs { get { return act != "" || pending.Count > 0 || fly ? 15 : 60; } }
+        public override bool Live { get { return act != "" || pending.Count > 0 || busy != "" || fly || clock - fresh < 0.8 || Busy_; } }
+        public override int FrameMs { get { return act != "" || pending.Count > 0 || fly || Busy_ ? 15 : 60; } }
         public Action<string> Task_ = delegate { }; public Func<string> Where = () => ""; public Queue Jobs;      // from the desk
 
         Board b = new Board(); string file = "", tool = "select", act = "", notice = "", busy = "", ask = "", folder = ""; double cx = -380, cy = -240, z = 1, tx, ty, tz, clock, fresh = -9, told = -99, started; bool fly, tidy = true, space;
@@ -55,8 +55,8 @@ namespace Vizor.Deck
         }
         bool opened;
         public override void Enter() { if (!opened && !Host.Fake) { opened = true; string n = Host.Str("board", ""); if (n != "" && n == Path.GetFileName(n) && File.Exists(Path.Combine(Dir, n))) Open(Path.Combine(Dir, n)); } }
-        public override void Leave() { Commit(); CloseAsk(); act = ""; draft = null; space = false; Store(); }
-        public override void Shut() { Commit(); Halt(); Store(); foreach (Bitmap m in pics.Values) m.Dispose(); pics.Clear(); if (layer != null) { layer.Dispose(); layer = null; } layerKey = ""; }
+        public override void Leave() { Commit(); CloseAsk(); Mute(); Final(); beam.Clear(); drops.Clear(); act = ""; draft = null; space = false; Store(); }
+        public override void Shut() { Commit(); Mute(); Halt(); Store(); foreach (Bitmap m in pics.Values) m.Dispose(); pics.Clear(); if (layer != null) { layer.Dispose(); layer = null; } layerKey = ""; }
         public override void Fitted() { Commit(); if (ask != "") PlaceAsk(); }
         void BoardMenu()
         {
@@ -97,7 +97,8 @@ namespace Vizor.Deck
         Rectangle AskBox { get { int w = Math.Min(560, R.Width - 32), h = ask == "diagram" ? 190 : ask == "run" ? 204 : 112; return new Rectangle(R.X + (R.Width - w) / 2, R.Bottom - h - 54, w, h); } }
         public override void Lay(List<Hit> hits)
         {
-            if (Host == null) return; Action<Rectangle, string, string, Action> add = (r, l, n, go) => hits.Add(new Hit { R = r, Label = l, Name = n, Do = go });
+            if (Host == null) return; Action<Rectangle, string, string, Action> add = (r, l, n, go) => hits.Add(new Hit { R = r, Label = l, Name = n, Do = go }); if (show >= 0) { LayShow(hits); return; }
+            add(new Rectangle(R.Right - 64, R.Y + 12, 54, 26), "MORE", "Part of the screen, spoken note, laser, present", MoreMenu); if (mic != null) add(new Rectangle(R.X + R.Width / 2 + 96, R.Y + 50, 66, 24), "WRITE IT", "Stop and write it down (M). Esc throws it away", Speak);
             for (int i = 0; i < tools.Length; i++) { string n = tools[i]; add(ToolAt(i), "t:" + n, says[i], delegate { Pick(n); }); }
             for (int i = 0; i < 5; i++) { int n = i; add(SideAt(i), "ink" + i, "Colour " + (i + 1), delegate { ink = n; Restyle(q => q.Ink = n); }); }
             add(SideAt(5), "fill", "Fill: none, plain, hatched", delegate { fill = (fill + 1) % 3; Restyle(q => { if (q.Shape) q.Fill = fill; }); }); add(SideAt(6), "thick", "Thickness", delegate { thick = thick == 1 ? 2 : thick == 2 ? 4 : 1; Restyle(q => q.Thick = thick); }); add(SideAt(7), "tidy", "Tidy: a rough circle, box or line becomes a clean one. Now " + (tidy ? "on" : "off"), delegate { tidy = !tidy; Redraw(); });
@@ -106,7 +107,7 @@ namespace Vizor.Deck
             if (busy != "" || pending.Count > 0) add(new Rectangle(R.X + R.Width / 2 + 96, R.Y + 50, 50, 24), "STOP", "Stop Inky", Halt);
             if (ask != "") { Rectangle a = AskBox; if (ask == "run") add(new Rectangle(a.X + 12, a.Y + 32, a.Width - 24, 24), "where", "Choose the folder", PickFolder); hits.Add(new Hit { R = new Rectangle(a.Right - 100, a.Bottom - 36, 88, 26), Label = ask == "run" ? "START" : ask == "name" ? "RENAME" : ask == "query" ? "ASK IT" : "DRAW IT", Style = 1, Off = ask == "run" && folder == "", Do = Go }); add(new Rectangle(a.Right - 184, a.Bottom - 36, 78, 26), "CANCEL", "Cancel", CloseAsk); }
         }
-        public override string Foot { get { Hit h = Host.Buttons.FirstOrDefault(x => x.Name != "" && Host.Hot(x)); if (h != null) return h.Name; if (clock - told < 6) return notice; return Title + "   " + (b.Items.Count == 0 ? "Draw anywhere. Wheel zooms, right mouse button moves." : sel.Count > 0 ? sel.Count + " selected   Double-click writes, Delete removes, Ctrl+G groups" : "Double-click writes. Wheel zooms, right mouse button moves."); } }
+        public override string Foot { get { if (show >= 0) return "Click or arrows turn the page. Hold and drag for the laser. Esc ends."; if (tool == "laser" && clock - told > 6) return "Laser: hold and drag. It fades by itself. Esc puts it away."; Hit h = Host.Buttons.FirstOrDefault(x => x.Name != "" && Host.Hot(x)); if (h != null) return h.Name; if (clock - told < 6) return notice; return Title + "   " + (b.Items.Count == 0 ? "Draw anywhere. Wheel zooms, right mouse button moves." : sel.Count > 0 ? sel.Count + " selected   Double-click writes, Delete removes, Ctrl+G groups" : "Double-click writes. Wheel zooms, right mouse button moves."); } }
         void Restyle(Action<Item> f) { List<Item> l = b.Items.Where(i => sel.Contains(i.Id)).ToList(); if (l.Count > 0) { b.Mark(); l.ForEach(f); } Redraw(); }
         void Pick(string n) { Commit(); tool = n; if (n != "select") sel.Clear(); Redraw(); }
         void Step_(bool back) { Commit(); Halt(); if (back ? b.Undo() : b.Redo()) sel.RemoveWhere(i => b.Find(i) == null); Redraw(); }
@@ -128,19 +129,20 @@ namespace Vizor.Deck
             // Wet ink: a line just drawn still shines, then it dries.
             if (Lounge.Moves && clock - fresh < 0.8) foreach (Item i in b.Items.Where(i => i.Kind == "pen" && i.Pts.Length > 1 && clock - i.Born < 0.8)) using (Pen p = Nib(He.A(Tone(i.Ink), 0.30 * (1 - (clock - i.Born) / 0.8)), i.Thick * 1.3 + 7 * (1 - (clock - i.Born) / 0.8))) g.DrawLines(p, i.Pts);
             if (pending.Count > 0) { PointF[] part = Part(pending[0], run); if (part.Length > 1) using (Pen p = Nib(t.Accent, 2.6)) g.DrawLines(p, part); PointF e = part[part.Length - 1]; float s = (float)(4 / z); using (SolidBrush q = new SolidBrush(He.A(t.Accent, 0.25))) g.FillEllipse(q, e.X - 3 * s, e.Y - 3 * s, 6 * s, 6 * s); using (SolidBrush q = new SolidBrush(t.Fg)) g.FillEllipse(q, e.X - s, e.Y - s, 2 * s, 2 * s); }
-            g.Restore(wd);
+            if (show < 0) DrawBeam(g); g.Restore(wd); if (drops.Count > 0) DrawDrops(g);
             if (Jobs != null || Host.Fake) foreach (Item i in b.Items.Where(i => i.Chore != "")) { string how = How(i.Chore); if (how == "") continue; RectangleF r = Page(i.Box); Color c = how == "RUNNING" ? t.Accent : how == "DONE" ? He.Good : how == "WAITING" ? t.Fg3 : t.Tension; float w = He.Width(how, He.SmallB) + 10; He.Fill(g, t.Bg, r.X + 6, r.Y - 9, w, 17); He.Text(g, how, He.SmallB, c, r.X + 11, r.Y - 8); }
             if (act == "arrow" || act == "line") { Item h = tool == "arrow" ? b.Hold(to, 6 / z) : null; if (h != null) { RectangleF r = Page(h.Box); r.Inflate(5, 5); using (Pen p = new Pen(t.Accent, 1)) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); } }
             g.SmoothingMode = SmoothingMode.None; if (sel.Count > 0 && editing == "") { RectangleF r = Page(SelBox()); r.Inflate(5, 5); using (Pen p = new Pen(t.Accent, 1) { DashStyle = DashStyle.Dash }) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); for (int i = 0; i < 4; i++) { PointF c = Corner(r, i); He.Fill(g, t.Bg, c.X - 4, c.Y - 4, 8, 8); using (Pen p = new Pen(t.Accent, 1)) g.DrawRectangle(p, c.X - 4, c.Y - 4, 8, 8); } }
             if (act == "frame") { RectangleF r = Page(Span(from, to)); using (SolidBrush s = new SolidBrush(He.A(t.Accent, 0.10))) g.FillRectangle(s, r); using (Pen p = new Pen(t.Accent, 1)) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); }
             g.Restore(st);
             if (b.Items.Count == 0 && draft == null && trail.Count == 0 && pending.Count == 0 && ask == "" && editing == "") { string a = "A board without edges", c = "Pick a tool above, double-click to write, or let Inky start."; He.Text(g, a, He.Title, t.Fg2, R.X + (R.Width - He.Width(a, He.Title)) / 2, R.Y + R.Height / 2 - 22); He.Text(g, c, He.Prose, t.Fg3, R.X + (R.Width - He.Width(c, He.Prose)) / 2, R.Y + R.Height / 2 + 6); }
+            if (show >= 0) { DrawShow(g); return; }
             He.Box(g, new Rectangle(ToolAt(0).X - 4, R.Y + 6, tools.Length * 32 + 6, 38), t.Surface, t.Border); for (int i = 0; i < tools.Length; i++) { Rectangle r = ToolAt(i); bool on = tool == tools[i], hot = Host.Hot(Host.Find("t:" + tools[i])); if (on) He.Fill(g, He.Mix(t.Surface, t.Accent, 0.22), r.X, r.Y, r.Width, r.Height); Sign(g, tools[i], on ? t.Accent : hot ? t.Fg : t.Fg2, r.X + 7, r.Y + 7); }
             He.Box(g, new Rectangle(R.X + 6, R.Y + 52, 36, 8 * 28 + 6), t.Surface, t.Border); for (int i = 0; i < 5; i++) { Rectangle r = SideAt(i); He.Fill(g, Tone(i), r.X + 8, r.Y + 7, 12, 12); if (ink == i) He.Brackets(g, new Rectangle(r.X + 4, r.Y + 3, 20, 20), t.Accent, 5); }
             { Rectangle r = SideAt(5); Color c = Host.Hot(Host.Find("fill")) ? t.Accent : t.Fg2; He.Box(g, new Rectangle(r.X + 7, r.Y + 6, 14, 14), fill == 1 ? c : t.Surface, c); if (fill == 2) for (int i = 3; i < 13; i += 3) for (int j = 0; j < i; j++) He.Fill(g, c, r.X + 8 + j, r.Y + 6 + i - j, 1, 1); r = SideAt(6); c = Host.Hot(Host.Find("thick")) ? t.Accent : t.Fg2; He.Fill(g, c, r.X + 6, r.Y + 13 - thick / 2, 16, thick); r = SideAt(7); Sign(g, "tidy", tidy ? t.Accent : t.Fg3, r.X + 6, r.Y + 5); }
-            foreach (string n in new[] { "BOARDS", "MAP", "DIAGRAM", "ASK", "INKY", "DUET", "TASK", "RUN", "STOP" }) { Hit h = Host.Find(n); if (h != null) Host.Btn(g, h); }
+            foreach (string n in new[] { "BOARDS", "MAP", "DIAGRAM", "ASK", "INKY", "DUET", "TASK", "RUN", "STOP", "MORE", "WRITE IT" }) { Hit h = Host.Find(n); if (h != null) Host.Btn(g, h); }
             foreach (string n in new[] { "undo", "redo" }) { Hit h = Host.Find(n); if (h == null) continue; bool can = n == "undo" ? b.CanUndo : b.CanRedo; He.Box(g, h.R, t.Surface, t.Border); Sign(g, n, !can ? t.Strong : Host.Hot(h) ? t.Accent : t.Fg2, h.R.X + 6, h.R.Y + 5); } Hit zh = Host.Find("zoom"); if (zh != null) { string s = (int)Math.Round(z * 100) + "%"; He.Box(g, zh.R, t.Surface, t.Border); He.Text(g, s, He.Small, Host.Hot(zh) ? t.Accent : t.Fg2, zh.R.X + (zh.R.Width - He.Width(s, He.Small)) / 2, zh.R.Y + 6); }
-            if (busy != "" || pending.Count > 0) { string s = busy != "" ? busy + "  " + (int)(clock - started) + " s" : "Inky is drawing"; Rectangle r = new Rectangle(R.X + R.Width / 2 - 150, R.Y + 50, 240, 24); He.Box(g, r, t.Surface, t.Accent); He.Act(g, "think", t.Accent, r.X + 14, r.Y + 12, clock * 1000); He.Text(g, s, He.Small, t.Fg, r.X + 32, r.Y + 5); }
+            DrawMic(g); if (busy != "" || pending.Count > 0) { string s = busy != "" ? busy + "  " + (int)(clock - started) + " s" : "Inky is drawing"; Rectangle r = new Rectangle(R.X + R.Width / 2 - 150, R.Y + 50, 240, 24); He.Box(g, r, t.Surface, t.Accent); He.Act(g, "think", t.Accent, r.X + 14, r.Y + 12, clock * 1000); He.Text(g, s, He.Small, t.Fg, r.X + 32, r.Y + 5); }
             if (ask != "") { DrawAsk(g); foreach (string n in new[] { "START", "RENAME", "DRAW IT", "ASK IT", "CANCEL" }) { Hit h = Host.Find(n); if (h != null) Host.Btn(g, h); } }
         }
         static PointF Corner(RectangleF r, int i) { return new PointF(i == 0 || i == 3 ? r.X : r.Right, i < 2 ? r.Y : r.Bottom); }
@@ -163,7 +165,7 @@ namespace Vizor.Deck
         void Choose(Item i, bool more) { List<string> l = i.Group == "" ? new List<string> { i.Id } : b.Items.Where(x => x.Group == i.Group).Select(x => x.Id).ToList(); if (more && l.All(sel.Contains)) { l.ForEach(x => sel.Remove(x)); return; } if (!more && !sel.Contains(i.Id)) sel.Clear(); l.ForEach(x => sel.Add(x)); }
         public override void Press(Point p, MouseButtons m)
         {
-            if (editing != "" || born != null) { Commit(); if (m == MouseButtons.Left && tool == "select") return; } if (ask != "" && AskBox.Contains(p)) return; fly = false; grab = p; from = to = World(p); moved = false; trail.Clear(); draft = null; if (m == MouseButtons.Middle || m == MouseButtons.Right || m == MouseButtons.Left && (tool == "hand" || space)) { act = "pan"; return; } if (m != MouseButtons.Left) return;
+            if (editing != "" || born != null) { Commit(); if (m == MouseButtons.Left && tool == "select") return; } if (ask != "" && AskBox.Contains(p)) return; fly = false; grab = p; from = to = World(p); moved = false; trail.Clear(); draft = null; if (m == MouseButtons.Middle || m == MouseButtons.Right || m == MouseButtons.Left && (tool == "hand" || space)) { act = "pan"; return; } if (m != MouseButtons.Left) return; if (show >= 0 || tool == "laser") { act = "laser"; beam.Add(new Spark { P = from, At = clock, First = true }); return; }
             bool twice = (DateTime.Now - clicked).TotalMilliseconds < 420 && Math.Abs(p.X - clickAt.X) + Math.Abs(p.Y - clickAt.Y) < 8; clicked = twice ? DateTime.MinValue : DateTime.Now; clickAt = p; double near = 6 / z;
             if (tool == "select")
             {
@@ -178,7 +180,8 @@ namespace Vizor.Deck
         {
             if (act == "") return; PointF w = World(p); if (!moved && Math.Abs(p.X - grab.X) + Math.Abs(p.Y - grab.Y) < 4 && act != "pen" && act != "erase") return; bool first = !moved; moved = true;
             if (act == "pan") { cx -= (p.X - grab.X) / z; cy -= (p.Y - grab.Y) / z; grab = p; Redraw(); return; } to = w;
-            if (act == "pen") { if (Board.Dist(trail[trail.Count - 1], w) > 0.8 / z && trail.Count < 8000) trail.Add(w); }
+            if (act == "laser") beam.Add(new Spark { P = w, At = clock });
+            else if (act == "pen") { if (Board.Dist(trail[trail.Count - 1], w) > 0.8 / z && trail.Count < 8000) trail.Add(w); }
             else if (act == "erase") { foreach (Item i in b.Items) if (b.Touches(i, w, 5 / z)) gone.Add(i.Id); }
             else if (act == "move" || act == "size")
             {
@@ -192,9 +195,9 @@ namespace Vizor.Deck
         Item Make(string k) { Item i = new Item { Kind = k, Ink = ink, Thick = thick, Fill = fill, Size = 18 }; if (k == "line" || k == "arrow") { i.Pts = new[] { from, to }; if (k == "arrow") { Item f = b.Hold(from, 6 / z), t = b.Hold(to, 6 / z); i.From = f == null ? "" : f.Id; i.To = t == null || t == f ? "" : t.Id; } return i.Fit(); } RectangleF r = Span(from, to); i.X = r.X; i.Y = r.Y; i.W = Math.Max(1, r.Width); i.H = Math.Max(1, r.Height); return i; }
         public override void Release(Point p, MouseButtons m)
         {
-            string a = act; act = ""; if (a == "") return;
+            string a = act; act = ""; if (a == "") return; if (a == "laser") { if (!moved) Turn(1); Redraw(); return; }
             if (a == "pen") { Item i = new Item { Kind = "pen", Pts = trail.ToArray(), Ink = ink, Thick = thick, Born = clock }.Fit(); Item neat = tidy ? Board.Tidy(i) : null; if (neat != null) { neat.Fill = neat.Shape ? fill : 0; neat.Size = 18; } b.Mark(); b.Items.Add(neat ?? i); fresh = clock; trail.Clear(); }
-            else if (a == "erase") { if (gone.Count > 0) { b.Mark(); b.Remove(new HashSet<string>(gone)); sel.ExceptWith(gone); } gone.Clear(); }
+            else if (a == "erase") { if (gone.Count > 0) { Wipe(b.Items.Where(i => gone.Contains(i.Id))); b.Mark(); b.Remove(new HashSet<string>(gone)); sel.ExceptWith(gone); } gone.Clear(); }
             else if (a == "frame") { if (moved) { RectangleF r = Span(from, to); foreach (Item i in b.Items) { RectangleF c = b.Bounds(i); if (r.Contains(c.Location) && r.Contains(new PointF(c.Right, c.Bottom)) && !sel.Contains(i.Id)) Choose(i, true); } } }
             else if (a != "pan" && a != "move" && a != "size")
             {
@@ -329,11 +332,12 @@ namespace Vizor.Deck
         public override bool Key(Keys k)
         {
             if (input != null && input.Visible) { if (k == Keys.Escape) { if (ask != "") CloseAsk(); else Commit(); return true; } if (k == (Keys.Control | Keys.Enter) || k == Keys.Enter && (ask == "inky" || ask == "name" || ask == "query")) { if (ask != "") Go(); else Commit(); return true; } if (k == (Keys.Control | Keys.A)) { input.SelectAll(); return true; } return false; }
+            if (KeyMore(k)) return true;
             if (ask == "run") { if (k == Keys.Escape) { CloseAsk(); return true; } return false; } if (k == Keys.Escape) { if (act != "") { act = ""; draft = null; trail.Clear(); gone.Clear(); } else if (busy != "" || pending.Count > 0) Halt(); else if (sel.Count > 0) sel.Clear(); else if (tool != "select") tool = "select"; else return false; Redraw(); return true; } if (act != "") return k != Keys.Space;
             if (k == Keys.Space) { space = true; return true; } if (k == (Keys.Control | Keys.Z)) { Step_(true); return true; } if (k == (Keys.Control | Keys.Y) || k == (Keys.Control | Keys.Shift | Keys.Z)) { Step_(false); return true; } if (k == (Keys.Control | Keys.V)) { Paste(); return true; } if (k == (Keys.Control | Keys.A)) { b.Items.ForEach(i => sel.Add(i.Id)); tool = "select"; Redraw(); return true; } if (k == (Keys.Control | Keys.D0)) { Show(Everything, 1); return true; }
             if (sel.Count > 0)
             {
-                if (k == (Keys.Control | Keys.C)) { Copy_(); return true; } if (k == Keys.Delete || k == Keys.Back || k == (Keys.Control | Keys.X)) { if (k == (Keys.Control | Keys.X)) Copy_(); b.Mark(); b.Remove(new HashSet<string>(sel)); sel.Clear(); Redraw(); return true; } if (k == (Keys.Control | Keys.D)) { List<Item> l = b.Items.Where(i => sel.Contains(i.Id)).ToList(); b.Mark(); Add(l, 24, 24); return true; }
+                if (k == (Keys.Control | Keys.C)) { Copy_(); return true; } if (k == Keys.Delete || k == Keys.Back || k == (Keys.Control | Keys.X)) { if (k == (Keys.Control | Keys.X)) Copy_(); else Wipe(b.Items.Where(i => sel.Contains(i.Id))); b.Mark(); b.Remove(new HashSet<string>(sel)); sel.Clear(); Redraw(); return true; } if (k == (Keys.Control | Keys.D)) { List<Item> l = b.Items.Where(i => sel.Contains(i.Id)).ToList(); b.Mark(); Add(l, 24, 24); return true; }
                 if (k == (Keys.Control | Keys.G)) { List<Item> l = b.Items.Where(i => sel.Contains(i.Id)).ToList(); bool one = l[0].Group != "" && l.All(i => i.Group == l[0].Group); string n = one ? "" : Guid.NewGuid().ToString("N").Substring(0, 12); b.Mark(); l.ForEach(i => i.Group = n); Say(one ? "Group opened." : "Grouped."); return true; }
                 int far = (k & Keys.Shift) != 0 ? 20 : 4; Keys c = k & Keys.KeyCode; int dx = c == Keys.Left ? -far : c == Keys.Right ? far : 0, dy = c == Keys.Up ? -far : c == Keys.Down ? far : 0; if (dx != 0 || dy != 0) { if (!Host.Repeat) b.Mark(); foreach (Item i in b.Items) if (sel.Contains(i.Id)) i.Move(dx, dy); b.Version++; Redraw(); return true; }
             }
@@ -342,7 +346,7 @@ namespace Vizor.Deck
         public override void KeyUp(Keys k) { if (k == Keys.Space) space = false; }
         public override void Step(double dt)
         {
-            clock += dt; if (fly) { z = He.Ease(z, tz, 9, dt); cx = He.Ease(cx, tx, 9, dt); cy = He.Ease(cy, ty, 9, dt); if (Math.Abs(z - tz) < 0.002 && Math.Abs(cx - tx) * z < 0.5 && Math.Abs(cy - ty) * z < 0.5) { z = tz; cx = tx; cy = ty; fly = false; } }
+            clock += dt; StepMore(dt); if (fly) { z = He.Ease(z, tz, 9, dt); cx = He.Ease(cx, tx, 9, dt); cy = He.Ease(cy, ty, 9, dt); if (Math.Abs(z - tz) < 0.002 && Math.Abs(cx - tx) * z < 0.5 && Math.Abs(cy - ty) * z < 0.5) { z = tz; cx = tx; cy = ty; fly = false; } }
             if (pending.Count > 0) { run += dt * 950 / Math.Max(0.4, Math.Min(2, z)); while (pending.Count > 0 && run >= pending[0].Len) { double over = run - pending[0].Len; Land(); run = Math.Max(0, over - 24); } }
             if (b.Version != saved && dirty < 0) dirty = clock; if (dirty >= 0 && clock - dirty > 1.5 && act == "" && pending.Count == 0) { dirty = clock; Store(); if (b.Version == saved) dirty = -1; }
         }
@@ -350,7 +354,7 @@ namespace Vizor.Deck
         /* ---- pictures and tests ---- */
         public override void Demo(string s)
         {
-            clock = 5; if (s == "empty") return; Place("(Order comes in) -> Check stock -> In stock? -> Pack it: yes -> Send receipt -> (Done)\nIn stock? -> Ask supplier: no -> Check stock"); fill = 0; List<Item> l = b.Items.Where(i => i.Shape).ToList(); l[1].Chore = "DONE"; l[3].Chore = "RUNNING"; l[4].Chore = "WAITING"; RectangleF all = Everything;
+            clock = 5; if (s == "empty") return; if (s == "show" || s == "laser" || s == "wipe") { Demo("board"); if (s == "show") { Present(); Turn(1); Turn(1); } if (s == "wipe") { bool m = PixelForm.Motion; PixelForm.Motion = true; Wipe(b.Items.Where(i => i.Kind == "oval" || i.Kind == "note")); PixelForm.Motion = m; clock += 0.36; } else for (int i = 0; i < 40; i++) beam.Add(new Spark { P = new PointF((float)(cx + (R.Width * 0.4 + Math.Cos(i * 0.17) * 90) / z), (float)(cy + (R.Height * 0.5 + Math.Sin(i * 0.17) * 60) / z)), At = clock - (40 - i) * 0.024, First = i == 0 }); return; } Place("(Order comes in) -> Check stock -> In stock? -> Pack it: yes -> Send receipt -> (Done)\nIn stock? -> Ask supplier: no -> Check stock"); fill = 0; List<Item> l = b.Items.Where(i => i.Shape).ToList(); l[1].Chore = "DONE"; l[3].Chore = "RUNNING"; l[4].Chore = "WAITING"; RectangleF all = Everything;
             Item n = new Item { Kind = "note", X = all.X + 20, Y = all.Y - 170, W = 190, H = 96, Text = "Ask the shop how long a refund may take", Size = 16, Ink = 2 }; b.Items.Add(n); Item t = new Item { Kind = "text", X = all.X + 260, Y = all.Y - 160, Text = "Order flow, second try", Size = 30 }; Board.Measure(t); b.Items.Add(t); b.Items.Add(new Item { Kind = "pen", Ink = 1, Thick = 2, Pts = Enumerable.Range(0, 60).Select(i => new PointF((float)(all.X + 262 + i * 5), (float)(all.Y - 112 + 5 * Math.Sin(i * 0.5)))).ToArray() }.Fit()); b.Items.Add(new Item { Kind = "oval", X = all.Right - 170, Y = all.Y - 180, W = 120, H = 90, Fill = 2, Ink = 3, Text = "Idea", Size = 18 }); b.Version++; Show(Everything, 1); if (s == "select") { sel.Add(n.Id); sel.Add(t.Id); } if (s == "ask") { ask = "inky"; shown = "a cat astronaut with a small flag"; } if (s == "run") { plan = l.Where(i => i.Kind == "box").ToList(); folder = "C:\\projects\\shop"; ask = "run"; } if (s == "think") { busy = "Inky is thinking"; started = 0; }
         }
         public static void Tests(Action<string, bool> Is)
@@ -365,8 +369,8 @@ namespace Vizor.Deck
                 s.sel.Clear(); s.Key(Keys.Control | Keys.A); s.Key(Keys.Control | Keys.D); Item cp = s.b.Items.Last(i => i.Kind == "arrow"); Is("draw: a copy has arrows of its own", s.b.Items.Count == 6 && cp.From == s.b.Items[3].Id && cp.To == s.b.Items[4].Id); s.Key(Keys.Delete); Is("draw: delete", s.b.Items.Count == 3);
                 s.Take(new Board(), ""); s.Place("Read the code -> Write the test\nWrite the test -> Fix it"); List<string> ran = new List<string>(), after = new List<string>(); Queue q = new Queue(""); q.Paused = true; s.Jobs = q; s.folder = "C:\\x"; string bad; s.plan = s.b.Order(s.Chosen(), out bad); s.Start(); Is("draw: a diagram becomes tasks in the order of its arrows", bad == "" && q.Waiting.Count == 3 && q.Waiting[0].Text.StartsWith("Read the code") && q.Waiting[2].Text.StartsWith("Fix it") && q.Waiting[1].AfterId == q.Waiting[0].Id && q.Waiting[2].AfterId == q.Waiting[1].Id && s.How(s.b.Items.First(i => i.Shape).Chore) == "WAITING");
                 s.Take(new Board(), ""); s.Place("A -> B"); Item far = s.b.Items.First(i => i.Text == "B"), ring = new Item { Kind = "oval", X = far.X - 12, Y = far.Y - 12, W = far.W + 24, H = far.H + 24 }; s.b.Items.Add(ring); List<Item> m0 = s.Meant(); Is("draw: a loop chooses what is inside it", m0.Contains(far) && m0.Contains(ring) && !m0.Any(i => i.Text == "A")); s.sel.Add(s.b.Items.First(i => i.Text == "A").Id); Is("draw: a selection comes first", s.Meant().Count == 1); s.sel.Clear();
-                int n = s.b.Items.Count; s.Lines_("{\"strokes\":[[[0,0],[500,350]],[[10,10],[90,90],[10,90]]]}", new RectangleF(0, 0, 1000, 700)); for (int i = 0; i < 300 && s.pending.Count > 0; i++) s.Step(0.03); Is("draw: Inky's strokes land one after another, one undo takes them all", s.b.Items.Count == n + 2 && s.b.Items[n].Inky && s.b.Undo() && s.b.Items.Count == n);
-                using (Bitmap m = new Bitmap(900, 700)) using (Graphics g = Graphics.FromImage(m)) foreach (string d in new[] { "empty", "board", "select", "ask", "run", "think" }) { s.Take(new Board(), ""); s.ask = s.busy = ""; s.Jobs = null; s.Demo(d); s.Draw(g); } Is("draw: every state can be drawn", true); s.Shut();
+                TestMore(s, Is); int n = s.b.Items.Count; s.Lines_("{\"strokes\":[[[0,0],[500,350]],[[10,10],[90,90],[10,90]]]}", new RectangleF(0, 0, 1000, 700)); for (int i = 0; i < 300 && s.pending.Count > 0; i++) s.Step(0.03); Is("draw: Inky's strokes land one after another, one undo takes them all", s.b.Items.Count == n + 2 && s.b.Items[n].Inky && s.b.Undo() && s.b.Items.Count == n);
+                using (Bitmap m = new Bitmap(900, 700)) using (Graphics g = Graphics.FromImage(m)) foreach (string d in new[] { "empty", "board", "select", "ask", "run", "think", "show", "laser", "wipe" }) { s.Take(new Board(), ""); s.ask = s.busy = ""; s.show = -1; s.Jobs = null; s.Demo(d); s.Draw(g); } Is("draw: every state can be drawn", true); s.Shut();
             }
         }
     }

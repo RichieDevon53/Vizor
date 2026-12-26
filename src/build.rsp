@@ -88,6 +88,7 @@ src\lounge\Mines.cs
 src\lounge\Trophy.cs
 src\lounge\Board.cs
 src\lounge\Sketch.cs
+src\lounge\Extras.cs
 src\lounge\Chart.cs
 src\deck\Demo.cs
 src\deck\Tests.cs
