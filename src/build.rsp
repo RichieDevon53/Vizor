@@ -74,6 +74,7 @@ src\lounge\Dive.cs
 src\lounge\Bridge.cs
 src\lounge\Tank.cs
 src\lounge\Stage.cs
+src\lounge\Guests.cs
 src\lounge\Pet.cs
 src\lounge\Music.cs
 src\lounge\Station.cs

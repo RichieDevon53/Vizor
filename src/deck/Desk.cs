@@ -72,7 +72,7 @@ namespace Vizor.Deck
             iris.NewMom = MomReady;
             hud.Build(); hud.Place(); Log.Write("widget hidden from capture: " + (PixelForm.Hidden && hud.Shield()));
             if (shown) hud.Show();
-            life.Watch(gw); diary.Watch(gw); news.Quiet = () => calm || time.On; news.Changed = () => life.Bring(news.Waiting.Count > 0); news.Changed(); news.Watch(); perch = new Perch(life) { Clicked = () => Relax("PET") }; Sit();
+            life.Gone = Idle; life.Watch(gw); diary.Watch(gw); news.Quiet = () => calm || time.On; news.Changed = () => life.Bring(news.Waiting.Count > 0); news.Changed(); news.Watch(); perch = new Perch(life) { Clicked = () => Relax("PET") }; Sit();
             Voice.Sweep(); gw.Run(); iris.Run(); quota.Run(); net.Run();
         }
 

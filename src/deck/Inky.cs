@@ -37,6 +37,8 @@ namespace Vizor.Deck
         public int Turns, Good, Failed, Days, Night, Wear; public DateTime Born = DateTime.Today, LastDay = DateTime.MinValue;
         public readonly Sess[] Arm = new Sess[Arms];              // who holds which arm
         public Mood Mood = Mood.Idle; public bool Music, News; public void Bring(bool news) { if (news == News) return; News = news; Changed(); }   // News: he holds a paper
+        public readonly List<Letter> Mail = new List<Letter>(); public Func<double> Gone = () => 0; public const double Long = 300;   // turns that ended while nobody was at the computer for five minutes; kept until read or until Vizor ends
+        public string Blot = ""; public DateTime BlotAt = DateTime.MinValue;   // the test that failed last, or the session
         public Func<DateTime> Clock = () => DateTime.Now;         // tests move the time
         public int Eyes; bool Watched { get { return Eyes > 0; } }   // how many windows show him: only then music is asked for
 
@@ -92,6 +94,8 @@ namespace Vizor.Deck
         {
             if (gen > 0 && !t.Counted.Add(gen)) return; DateTime now = Clock(); busyAt = now;
             if (outcome == "interrupted" || outcome == "cancelled") return;                       // you stopped it: nothing finished, nothing went wrong
+            bool bad = outcome == "failed" || outcome == "error"; string fail = t.S.Did.Tests.Where(x => x.Bad).SelectMany(x => x.Fails).FirstOrDefault() ?? ""; if (fail != "" || bad) { Blot = fail != "" ? fail : Tracker.Name(t.S); BlotAt = now; }
+            if (Gone() >= Long) { Mail.RemoveAll(m => m.Sid == t.S.Id); Mail.Add(new Letter { S = t.S, Sid = t.S.Id, Title = Tracker.Name(t.S), At = now, Bad = bad }); if (Mail.Count > 20) Mail.RemoveAt(0); }
             if (outcome == "failed" || outcome == "error") { Failed++; inkTo = now.AddSeconds(5); happyTo = DateTime.MinValue; }
             else
             {
@@ -115,6 +119,7 @@ namespace Vizor.Deck
                 }
             }
             if (trails.Count > 300) foreach (string k in trails.Keys.Where(k => !all.Any(s => s.Id == k)).ToList()) trails.Remove(k);
+            foreach (Letter m in Mail) if (m.Text == "" && !m.S.Active) m.Text = m.S.LastReply;   // what it said then, not what a later turn says
             bool moved = Hold(all); if (all.Any(s => s.Active)) busyAt = now;
             bool was = Music; if (Watched && (now - tuneAt).TotalSeconds >= 5) { tuneAt = now; tune.Ask(); } Music = Watched && tune.Plays; Feel(); if (moved || was != Music) Changed();
             if (now >= dirtyAt) Save();
@@ -186,6 +191,7 @@ namespace Vizor.Deck
             Inky i = make(""); Gateway w = new Gateway(); join(i, w); row(w, "a", "working"); Sess s = w.T.All["a"]; i.Tick(); Is("inky: busy while a session works", i.Mood == Mood.Busy && i.Arm[0] == s);
             w.T.Events(s, lot(10, start(1) + "," + end(1, "completed") + "," + start(2))); Is("inky: history does not count", i.Turns == 0);
             w.T.Events(s, lot(12, one("tool.complete", 2, pass) + "," + end(2, "completed"))); i.Tick(); Is("inky: a turn counts, passing tests make him happy", i.Turns == 1 && i.Good == 1 && i.Mood == Mood.Happy);
+            { Inky y = make(""); Gateway far = new Gateway(); join(y, far); row(far, "z", "working"); Sess z = far.T.All["z"]; y.Tick(); far.T.Events(z, lot(1, start(1))); far.T.Events(z, lot(3, end(1, "completed"))); Is("inky: no letter while you are there", y.Turns == 1 && y.Mail.Count == 0); y.Gone = () => 900; far.T.Events(z, lot(5, start(2) + "," + end(2, "completed"))); far.T.Events(z, lot(7, start(3) + "," + end(3, "failed"))); z.LastReply = "said"; row(far, "z", "idle"); y.Tick(); Is("inky: one letter per session when you are away, and the failure has a name", y.Mail.Count == 1 && y.Mail[0].Bad && y.Mail[0].Text == z.LastReply && y.Blot != ""); }
             row(w, "a", "idle"); i.Tick(); i.Tick(); Is("inky: going idle does not count it again", i.Turns == 1 && i.Arm[0] == null);
             w.T.Events(s, lot(12, one("tool.complete", 2, pass) + "," + end(2, "completed"))); w.T.Events(s, lot(14, start(2) + "," + end(2, "completed"))); Is("inky: replayed events do not count again", i.Turns == 1);
             now = now.AddSeconds(7); row(w, "a", "working"); w.T.Events(s, lot(20, start(3))); i.Tick(); Is("inky: happiness passes", i.Mood == Mood.Busy);
