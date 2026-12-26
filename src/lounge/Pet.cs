@@ -17,7 +17,7 @@ namespace Vizor.Deck
         const int Side = 236, Low = 19, O = 244;                  // O: where the station's own square starts in the sea
         const double Small = 0.62, Home = 35 * Math.PI / 180;
         static Tank tank; static Task<Tank> load;                  // read once, in the background
-        readonly Visor body = new Visor(); Stage stage; ushort[] world = new ushort[0]; float[] depth = new float[0]; byte[] glow = new byte[0]; int[] soft = new int[0], tmp = new int[0], lit = new int[0]; string shot = "", shade_ = ""; int frame;
+        readonly Visor body = new Visor(); Stage stage; ushort[] world = new ushort[0]; float[] depth = new float[0]; byte[] veil = new byte[0]; byte[] glow = new byte[0]; int[] soft = new int[0], tmp = new int[0], lit = new int[0]; string shot = "", shade_ = ""; int frame;
         double turn = Home, toTurn = Home, zoom = 1.6, toZoom = 2, px = 439, py = 443, toX = 439, toY = 443, ms, idle = 99, glad, stroke, rest, day = 1; int step = 1; double land = 1.8; bool pressed, moved, spinning, seen, chosen; Point down, mouse; double turn0, x0, y0; string pick = "", goal = "";
         readonly Guests guests = new Guests(); bool mail; Letter letter; List<string> said = new List<string>(); string saidKey = ""; int line_;
         double ix = 434, iy = 444, iz = Low, face = 0.30;                    // where he stands
@@ -154,9 +154,9 @@ namespace Vizor.Deck
         }
         void Paint(Tank w)
         {
-            Stage q = stage; int W = q.W, H = q.H; double z = zoom / made; int gs = made > 1 ? 1 : 2; q.View(W / 2, H * 0.56, turn, px, py, z); if (world.Length != q.K) { world = new ushort[q.K]; depth = new float[q.K]; glow = new byte[(W / 2 + 1) * (H / 2 + 1)]; soft = new int[glow.Length]; tmp = new int[glow.Length]; lit = new int[q.K]; shade_ = ""; }
+            Stage q = stage; int W = q.W, H = q.H; double z = zoom / made; int gs = made > 1 ? 1 : 2; q.View(W / 2, H * 0.56, turn, px, py, z); if (world.Length != q.K) { world = new ushort[q.K]; depth = new float[q.K]; veil = new byte[q.K]; glow = new byte[(W / 2 + 1) * (H / 2 + 1)]; soft = new int[glow.Length]; tmp = new int[glow.Length]; lit = new int[q.K]; shade_ = ""; }
             int on = L.Arm.Count(s => s != null); double hour = DateTime.Now.TimeOfDay.TotalHours; day = Math.Round(0.62 + 0.38 * Math.Max(0, Math.Cos((hour - 13) / 24 * 2 * Math.PI)), 2); q.Dim = day;
-            string key = turn.ToString("R") + "|" + zoom.ToString("R") + "|" + px.ToString("R") + "|" + py.ToString("R") + "|" + W + "x" + H; still = key == shot; if (!still) { w.Shoot(world, depth, W, H, q.CX, q.CY, turn, px, py, z); shot = key; }
+            string key = turn.ToString("R") + "|" + zoom.ToString("R") + "|" + px.ToString("R") + "|" + py.ToString("R") + "|" + W + "x" + H; still = key == shot; if (!still) { w.Shoot(world, depth, W, H, q.CX, q.CY, turn, px, py, z); Sink(q); shot = key; }
             frame++; Buffer.BlockCopy(depth, 0, q.Near, 0, q.K * 4); Array.Clear(q.Tag, 0, q.K); q.Unshade(); Lamps(q, on); Living(q); body.Paint(q, L); guests.Paint(q, L, ix, iy, iz, body.Size); Light(q, on, gs);
         }
         // Eight lamps in the ring of the stage: as many are lit as sessions are at work.
@@ -203,14 +203,29 @@ namespace Vizor.Deck
                 int row = y * W, back = He.Mix(a_, b_, Math.Abs(y / (double)H - 0.45) * 1.6).ToArgb(); float ny = (y - cy) * iz * 0.12f, s1 = 1.3f * (float)Math.Sin(ny + time * 0.35f), s2 = ny * 1.2f, s3 = ny * 0.31f + time * 0.045f; 
                 for (int x = 0; x < W; x++)
                 {
-                    int i = row + x, v = world[i]; if (v == 0) { lit[i] = back; continue; } int m = v >> 8, l = v & 255; if (Mat.Glow[m] > 0) { lit[i] = ink[v]; continue; }
+                    int i = row + x, v = world[i]; if (v == 0) { lit[i] = back; continue; } int m = v >> 8, l = v & 255; if (Mat.Glow[m] > 0) { lit[i] = veil[i] > 0 ? Under_(ink[v], back, veil[i]) : ink[v]; continue; }
                     l += dim; float add = 0; for (int k = 0; k < lx.Length; k++) { float dx = (x - lx[k]) * reach, dy = (y - ly[k]) * flat * reach, r = dx * dx + dy * dy; if (r < 1) add += (1 - r) * (1 - r); } if (add > 0) l += 5 * (int)(12f * (add > 1.4f ? 1.4f : add) + 0.5f);
                     if (m == Mat.Deck || m == Mat.Dark || m == Mat.Sand) { float sx = (x - shade.X) * broad, sy = (y - shade.Y) * flat * broad, sr = sx * sx + sy * sy; if (sr < 1) l -= 4 * (int)(5 * (1 - sr) + 0.5f); }
                     if (m == Mat.Sand || m == Mat.Rock || m == Mat.Deck) { { float nx = (x - cx) * iz * 0.075f; float w = wave[(int)((nx + s1) * Turn) & 4095] + wave[(int)((s2 + 1.2f * wave[(int)((nx * 0.9f - drift) * Turn) & 4095]) * Turn) & 4095]; if (l > 124) { float k = 1 - (w < 0 ? -w : w) * 1.35f, sun = (l - 124) * 0.03f; if (sun > 1) sun = 1; if (k < 0) k = 0; k *= k; k = (0.35f * k + 0.65f * k * k * k) * 48 + 13 * wave[(int)((nx * 0.27f + s3 + 80 + 0.8f * wave[(int)((ny * 0.23f - nx * 0.11f + 80) * Turn) & 4095]) * Turn) & 4095]; l += 3 * (int)((m == Mat.Deck ? 0.45f : 1f) * k * sun / 3); } } }
-                    lit[i] = Haze(ink[m << 8 | (l < 1 ? 1 : l > 255 ? 255 : l)], depth[i], mist);
+                    lit[i] = Haze(ink[m << 8 | (l < 1 ? 1 : l > 255 ? 255 : l)], depth[i], mist); if (veil[i] > 0) lit[i] = Under_(lit[i], back, veil[i]);
                 }
             });
         }
+        // The sea has no walls: near its end the ground gets dark, along an uneven line, and what lies behind that line is water. 0: seen in full, 255: gone.
+        void Sink(Stage q)
+        {
+            int W = q.W; float c = (float)Math.Cos(turn), s = (float)Math.Sin(turn), z1 = (float)(1 / q.Zoom), F = (float)q.Flat, U = (float)q.Rise, ox = (float)px, oy = (float)py, cx = (float)q.CX, cy = (float)q.CY, end = World.N;
+            Parallel.For(0, q.H, y =>
+            {
+                float Y = (y + 0.5f - cy) * z1; for (int x = 0, i = y * W; x < W; x++, i++)
+                {
+                    veil[i] = 0; if (world[i] == 0) continue; float gx = (x + 0.5f - cx) * z1, gy = F * Y + U * depth[i], u = c * gx + s * gy + ox, v = -s * gx + c * gy + oy, a = Math.Min(u, end - u), b = Math.Min(v, end - v); if (a > 100 && b > 100) continue;
+                    float wob = 9 * wave[(int)((u * 0.031f + 1.7f * wave[(int)((v * 0.017f + 40) * Turn) & 4095] + 40) * Turn) & 4095] + 7 * wave[(int)((v * 0.043f + 40) * Turn) & 4095], fa = (a - 14 + wob) / 62, fb = (b - 14 + wob) / 62; fa = fa < 0 ? 0 : fa > 1 ? 1 : fa; fb = fb < 0 ? 0 : fb > 1 ? 1 : fb; float k = fa * fb; k = k * k * (3 - 2 * k);
+                    veil[i] = (byte)(255 - 255 * k); if (veil[i] > 251) { world[i] = 0; veil[i] = 0; depth[i] = -1e9f; }
+                }
+            });
+        }
+        static int Under_(int c, int back, int k) { int n = 255 - k; return 255 << 24 | ((c >> 16 & 255) * n + (back >> 16 & 255) * k) / 255 << 16 | ((c >> 8 & 255) * n + (back >> 8 & 255) * k) / 255 << 8 | ((c & 255) * n + (back & 255) * k) / 255; }
         // The water takes the colour out of what is far away.
         static int Mist() { return He.Mix(He.Mix(He.T.Bg, He.T.Strong, 0.75), He.T.Accent, 0.16).ToArgb(); }
         static int Haze(int c, float near, int mist) { float f = (-near - 60) * 0.30f; if (f <= 0) return c; int k = f > 120 ? 120 : (int)f, n = 256 - k; return 255 << 24 | ((c >> 16 & 255) * n + (mist >> 16 & 255) * k >> 8) << 16 | ((c >> 8 & 255) * n + (mist >> 8 & 255) * k >> 8) << 8 | (c & 255) * n + (mist & 255) * k >> 8; }
@@ -243,7 +258,7 @@ namespace Vizor.Deck
             // Glow: a quarter of the size, blurred, laid over the picture.
             Array.Clear(glow, 0, glow.Length); int sk = gs; for (int y = 0; y < H; y += sk) for (int x = 0; x < W; x += sk) { int i = y * W + x, m = (tag[i] != 0 ? q.Hit[i] : world[i]) >> 8; if (m > 0 && Mat.Glow[m] > 0) { int k = (y >> gs) * gw + (x >> gs); glow[k] = (byte)Math.Min(255, glow[k] + Mat.Glow[m] * 4 * (m == Mat.Alert ? 0 : 1)); } }
             for (int i = 0; i < soft.Length; i++) soft[i] = glow[i] * 256; for (int n = 0; n < 2; n++) { Blur(soft, tmp, gw, gh, true); Blur(tmp, soft, gw, gh, false); }
-            float beat = Lounge.Moves ? (float)(ms / 1000 % 5000) : 3, wide = (float)((1 << gs) / q.Zoom * 0.011), slide = (float)((px * Math.Cos(turn) - py * Math.Sin(turn)) * 0.011); double strong = 34 * 256 * Math.Round(day, 2); Parallel.For(0, gh, y => { float down = 1 - y / (float)gh * 0.85f, lean = (y - gh * 0.5f) * wide * 0.62f; int row = y * gw; for (int x = 0; x < gw; x++) { float u = (x - gw * 0.5f) * wide - lean + slide, a = wave[(int)((u * 1.7f + beat * 0.05f + 90) * Turn) & 4095] + wave[(int)((u * 2.9f - beat * 0.07f + 90) * Turn) & 4095] + 0.6f * wave[(int)((u * 6.1f + beat * 0.11f + 90) * Turn) & 4095] - 0.75f; if (a > 0 && world[Math.Min(H - 1, y << gs) * W + Math.Min(W - 1, x << gs)] != 0) soft[row + x] += (int)(a * a * 0.30f * down * strong); } }); Color hue = t.Accent; int cr = hue.R, cg = hue.G, cb = hue.B;
+            float beat = Lounge.Moves ? (float)(ms / 1000 % 5000) : 3, wide = (float)((1 << gs) / q.Zoom * 0.011), slide = (float)((px * Math.Cos(turn) - py * Math.Sin(turn)) * 0.011); double strong = 34 * 256 * Math.Round(day, 2); Parallel.For(0, gh, y => { float down = 1 - y / (float)gh * 0.85f, lean = (y - gh * 0.5f) * wide * 0.62f; int row = y * gw; for (int x = 0; x < gw; x++) { float u = (x - gw * 0.5f) * wide - lean + slide, a = wave[(int)((u * 1.7f + beat * 0.05f + 90) * Turn) & 4095] + wave[(int)((u * 2.9f - beat * 0.07f + 90) * Turn) & 4095] + 0.6f * wave[(int)((u * 6.1f + beat * 0.11f + 90) * Turn) & 4095] - 0.75f; if (a > 0 && world[Math.Min(H - 1, y << gs) * W + Math.Min(W - 1, x << gs)] != 0) soft[row + x] += (int)(a * a * 0.30f * down * strong * (255 - veil[Math.Min(H - 1, y << gs) * W + Math.Min(W - 1, x << gs)]) / 255); } }); Color hue = t.Accent; int cr = hue.R, cg = hue.G, cb = hue.B;
             Parallel.For(0, H, y =>
             {
                 int un = 1 << gs, gy = y >> gs, fy = y & un - 1, r0 = gy * gw, r1 = Math.Min(gh - 1, gy + 1) * gw; for (int x = 0; x < W; x++)
@@ -252,19 +267,11 @@ namespace Vizor.Deck
                     int i = y * W + x, p = P[i], r = p >> 16 & 255, gg = p >> 8 & 255, b = p & 255; r += (255 - r) * cr * v >> 16; gg += (255 - gg) * cg * v >> 16; b += (255 - b) * cb * v >> 16; P[i] = 255 << 24 | r << 16 | gg << 8 | b;
                 }
             });
-            Glass(q);
         }
         static void Blur(int[] a, int[] b, int w, int h, bool across)
         {
             const int R_ = 4, N = 2 * R_ + 1; int lines = across ? h : w, len = across ? w : h, st = across ? 1 : w, next = across ? w : 1; Parallel.For(0, lines, l => { int o = l * next, sum = a[o] * (R_ + 1); for (int k = 1; k <= R_; k++) sum += a[o + Math.Min(len - 1, k) * st]; for (int k = 0; k < len; k++) { b[o + k * st] = sum / N; sum += a[o + Math.Min(len - 1, k + R_ + 1) * st] - a[o + Math.Max(0, k - R_) * st]; } });
         }
-        // The four panes: thin lines at the corners and along the surface.
-        void Glass(Stage q)
-        {
-            Color c = He.Mix(He.T.Fg3, He.T.Accent, 0.3); PointF[] low = new PointF[4], high = new PointF[4]; for (int i = 0; i < 4; i++) { double x = i == 1 || i == 2 ? 879 : 0, y = i > 1 ? 879 : 0; low[i] = q.At(x, y, 8); high[i] = q.At(x, y, 168); }
-            using (Graphics g = Graphics.FromImage(q.B)) using (Pen far = new Pen(He.A(c, 0.42))) using (Pen close = new Pen(He.A(c, 0.24))) { double mid = high.Average(p => p.Y); for (int i = 0; i < 4; i++) { PointF a = high[i], b = high[(i + 1) % 4]; g.DrawLine((a.Y + b.Y) / 2 < mid ? far : close, a, b); g.DrawLine(low[i].Y > low.Average(p => p.Y) + 40 * q.Zoom ? close : far, low[i], a); } }
-        }
-
         void Board(Graphics g)
         {
             Skin t = He.T; Inky l = L; Rectangle p = Panel; int x = p.X + 12, r = p.Right - 12, y = p.Y; He.Box(g, p, t.Surface, t.Border); Action<string, Font, Color, int> right = (s, f, c, at_) => Ink.Text(g, s, f, c, r - He.Width(s, f), at_);
@@ -330,6 +337,7 @@ namespace Vizor.Deck
                     foreach (string k in sights) { List<PointF> l_ = new List<PointF> { new PointF(434, 444) }; l_.AddRange(Way(k)); int most_ = 0; for (int i = 1; i < l_.Count; i++) for (int j = 0; j <= 60; j++) { double x = l_[i - 1].X + (l_[i].X - l_[i - 1].X) * j / 60.0, y = l_[i - 1].Y + (l_[i].Y - l_[i - 1].Y) * j / 60.0; most_ = Math.Max(most_, w.Top(x, y)); } Is("sea: the way to the " + k + " is free, highest " + most_, most_ <= 30); }
                     p.Demo("idle"); for (int i = 0; i < 1100; i++) p.Step(0.033); bool out_ = p.tour == "skull" && Math.Abs(p.ix - At("skull").X) < 2; p.Life = Inky.Demo(214, Mood.Busy, "read"); for (int i = 0; i < 600; i++) p.Step(0.033); Is("sea: with nothing to do he visits the skull, and work calls him back", out_ && Math.Abs(p.ix - At("dome").X) < 2 && Math.Abs(p.iy - At("dome").Y) < 2 && p.iz < Low + 1);
                     foreach (string k in new[] { "sea", "skull", "ship", "ruins", "vents" }) { p.Demo(k); p.Draw(g); Is("sea: " + k + " shows him", p.stage.Tag.Count(x => x >= 1 && x <= 9) > (k == "sea" ? 60 : 200)); }
+                    p.Demo("sea"); p.Draw(g); { int edge = 0, lone = 0, W_ = p.stage.W; int[] kinds = new int[Mat.Count]; int[] P_ = p.stage.P; for (int i = W_; i < p.stage.K - W_; i++) { if (p.world[i] == 0 || p.stage.Tag[i] != 0 || p.world[i - 1] != 0 && p.world[i + 1] != 0 && p.world[i - W_] != 0 && p.world[i + W_] != 0) continue; edge++; int far = p.world[i - 1] == 0 ? i - 1 : p.world[i + 1] == 0 ? i + 1 : p.world[i - W_] == 0 ? i - W_ : i + W_; if (p.stage.Tag[far] == 0 && p.veil[i] > 0 && Math.Abs((P_[i] >> 8 & 255) - (P_[far] >> 8 & 255)) > 40) { int kind = p.world[i] >> 8; kinds[kind]++; if (kind <= Mat.Dark || kind == Mat.Rim) lone++; } } Is("sea: the ground fades out, it does not end at a wall, " + lone + " hard of " + edge + ", things that stand there: " + string.Join(" ", kinds.Select((n, i) => i + ":" + n).Where(t => !t.EndsWith(":0")).ToArray()), edge > 300 && lone * 20 < edge); }
                     // The same picture with and without shadows: some ground must be darker, and nothing may be brighter.
                     p.Demo("idle"); p.Draw(g); int[] with = (int[])p.stage.P.Clone(); byte[] kept = p.stage.Shade; Array.Clear(kept, 0, kept.Length); p.Light(p.stage, 0, p.made > 1 ? 1 : 2); int dark = 0, wrong = 0; for (int i = 0; i < p.stage.K; i++) { int d = (p.stage.P[i] >> 8 & 255) - (with[i] >> 8 & 255); if (d > 6) dark++; if (d < -1) wrong++; } Is("light: he throws a shadow, " + dark + " pixels, " + wrong + " wrong", dark > 150 && wrong == 0);
                     { bool down = Stage.Kx * Stage.Kx + Stage.Ky * Stage.Ky + Stage.Kz * Stage.Kz > 0.99; double hx = Stage.Kx, hy = Stage.Ky, hz = Stage.Kz + 1, hl = Math.Sqrt(hx * hx + hy * hy + hz * hz); Is("light: sun and highlight agree", down && Math.Abs(hx / hl - Stage.Hx) < 0.01 && Math.Abs(hz / hl - Stage.Hz) < 0.01); }
